@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+key.env
+logs/
+checkpoints.db
+*.egg-info/
+
+# 向量库产物：能重建，不进版本库
+out_*/
+
+# 业务数据：用户手工打的标签，更不该进版本库
+out_readme/tags.json
+
+# tests/ 下由脚本生成的产物（能重建）
+tests/knowledge_base.faiss
+tests/knowledge_base.json
+tests/out_dir/
