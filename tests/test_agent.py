@@ -37,7 +37,7 @@ def test_bad_args_tool_not_called(monkeypatch):
 ]
 
     def fake_chat(messages, tools=None, raw_message=False, return_usage=False):
-        return responses.pop(0), SimpleNamespace(total_tokens=10)
+        return responses.pop(0), SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15)
     monkeypatch.setattr(agent.llm_client, "chat", fake_chat)     # 换模块里的函数
    
     r = agent.run("测试问题", {"dept": "tech"})
@@ -51,7 +51,7 @@ def test_reach_max_steps(monkeypatch):
     def fake_chat(messages, tools=None, raw_message=False, return_usage=False):
         return (
             make_choice("tool_calls", tool_calls=[make_tc("c1", "now", "{}")]),
-            SimpleNamespace(total_tokens=10),
+            SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
         )
 
     monkeypatch.setattr(agent.llm_client, "chat", fake_chat)

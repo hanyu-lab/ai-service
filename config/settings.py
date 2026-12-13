@@ -17,4 +17,10 @@ class Settings(BaseSettings):
     agent_max_retries: int = 1
     checkpoint_db: str = "checkpoints.db"
     tool_timeout: float = 5.0
+    checkpoint_backend: str = "sqlite"
+    redis_url: str = "redis://localhost:6380"
+    checkpoint_ttl_minutes: int = 1440      # checkpoint 保留 1 天；-1 表示不过期
+
+    auth_secret: str
+
 settings = Settings()

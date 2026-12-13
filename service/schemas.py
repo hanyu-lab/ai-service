@@ -24,7 +24,7 @@ class AnalysisResult(BaseModel):
 
 class AgentRequest(BaseModel):
     question: str
-    dept: str = "tech"        # 默认 tech，调用方不传也能用
+    
 
 class AgentResponse(BaseModel):
     answer: str
@@ -34,7 +34,7 @@ class AgentResponse(BaseModel):
 
 class AgentWriteRequest(BaseModel):
     question: str=""
-    dept: str = "tech"
+    
     thread_id: str
     confirm: bool | None = None
     idempotency_key: str        # 必填，客户端生成 UUID

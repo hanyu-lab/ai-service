@@ -5,6 +5,7 @@ from service import llm_client
 from service.tools import TOOLS_SCHEMA, TOOLS, execute, ToolError
 from config.settings import settings
 from utils.logger import logger
+from service import ai_call_log
 
 # 只剩行为约束。昨天文本版里那三段「工具清单 / Action 格式 / Observation 是谁说的」
 # 今天全删了——工具由 tools 参数声明、格式由 API 层管、工具结果有专门的 role。
@@ -45,16 +46,27 @@ def run(question: str, user: dict) -> dict:
     ]
     t0 = time.perf_counter()
     trace_id = uuid.uuid4().hex[:8]
-    total_tokens = 0
+    pt=0
+    ct=0
     calls = 0          # 累计工具调用个数
     regen = 0          # 参数错误次数
     tools_used = []    # 这轮用过哪些工具；收尾判引用时只看有没有 search_kb
+    def _finish(answer, steps, status):
+        latency_ms = round((time.perf_counter() - t0) * 1000)
+        logger.info(
+                        f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
+                        f"tok={pt+ct} | {latency_ms}ms | {status}")
+        ai_call_log.log(trace_id, question, user, tools_used, steps, pt, ct, latency_ms)
+        return {"answer": answer, "tools_used": tools_used, "steps": steps, "trace_id": trace_id}
+        
+
 
     for step in range(1, MAX_STEPS + 1):
         # tools= 把工具声明发给模型；raw_message=True 要回整个 Choice，
         # 因为 finish_reason（判断要不要调工具）和 tool_calls（拿参数）都在 content 外面
         choice ,usage= llm_client.chat(messages, tools=TOOLS_SCHEMA, raw_message=True,return_usage=True)
-        total_tokens += usage.total_tokens
+        pt+=usage.prompt_tokens
+        ct+=usage.completion_tokens
        
 
         # ── 正常出口：模型不再要工具，这一轮的 content 就是最终答案 ──
@@ -66,15 +78,9 @@ def run(question: str, user: dict) -> dict:
             # ⚠️ 只在用过 search_kb 时才检查：问「现在几点」本来就不该有引用，
             #    无脑套用会把正确答案也覆盖掉。
             if "search_kb" in tools_used and not re.search(r"\[[#＃]\d+\]", answer):
-                logger.info(
-                  f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
-                  f"tok={total_tokens} | {round((time.perf_counter() - t0) * 1000)}ms | {"no-cite"}")
-                return {"answer": "资料中没有相关内容", "tools_used": tools_used, "steps": step, "trace_id": trace_id}
+                return _finish("资料中没有相关内容", step, "no-cite")
 
-            logger.info(
-                        f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
-                        f"tok={total_tokens} | {round((time.perf_counter() - t0) * 1000)}ms | {"ok"}")
-            return {"answer": answer, "tools_used": tools_used, "steps": step, "trace_id": trace_id}
+            return _finish(answer, step, "ok")
             #trace_id一次请求一个，全程不变。
 
         # ── 第 1 件事：把「模型请求了什么」记进历史 ──
@@ -98,10 +104,8 @@ def run(question: str, user: dict) -> dict:
         for tc in choice.message.tool_calls:
             calls += 1
             if calls > MAX_TOOL_CALLS:
-                logger.info(
-                        f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
-                        f"tok={total_tokens} | {round((time.perf_counter() - t0) * 1000)}ms | {"max-steps"}")
-                return {"answer": f"已达工具调用上限（{MAX_TOOL_CALLS} 次），本次未完成", "tools_used": tools_used, "steps": step, "trace_id": trace_id}
+                return _finish(f"已达工具调用上限（{MAX_TOOL_CALLS} 次），本次未完成", step, "max-tool-calls")
+
 
 
             name = tc.function.name
@@ -119,10 +123,8 @@ def run(question: str, user: dict) -> dict:
             except ToolError as e:
                 regen += 1
                 if regen > MAX_REGEN:
-                    logger.info(
-                               f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
-                               f"tok={total_tokens} | {round((time.perf_counter() - t0) * 1000)}ms | {"bad-args"}")
-                    return {"answer": f"参数连续非法超过 {MAX_REGEN} 次，终止：{e.message}", "tools_used": tools_used, "steps": step, "trace_id": trace_id}
+                   return _finish(f"参数连续非法超过 {MAX_REGEN} 次，终止：{e.message}", step, "bad-args")
+
                 # 回填的必须是具体原因（缺哪个参数、哪个类型不对），
                 # 只把原始参数丢回去模型改不了
                 result = f"参数错误（{e.code}）：{e.message}，请修正后重新调用"
@@ -135,9 +137,5 @@ def run(question: str, user: dict) -> dict:
 
     # ── 兜底出口：for 跑满还没拿到答案 ──
     # 说明模型一直在要工具、或者工具一直失败。跟 for step 平级，不在循环里
-    logger.info(
-    f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
-    f"tok={total_tokens} | {round((time.perf_counter() - t0) * 1000)}ms | {"max-steps"}"
-)
-    return {"answer": "已达最大步数（5），未得到最终答案", "tools_used": tools_used, "steps": step, "trace_id": trace_id}
+    return _finish("已达最大步数（5），未得到最终答案", step, "max-steps")
 

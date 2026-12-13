@@ -10,7 +10,7 @@
 | 脚本 | 做什么 | 实测结果 | 依赖 |
 |---|---|---|---|
 | `test_guard.py` | 验证 `/analyze` 两道防线：`Literal` 拦非法 severity、空内容 / 坏 JSON / 非法字段重试 | 4 个场景全过 | `service.analyzer`、`service.llm_client` |
-| `rag_probe.py` | RAG 对比实验：裸问 vs 把 README 全文拼进 prompt | 裸问答「无法访问代码库」；塞全文列出 8 条路由；`prompt` 28 → 1906（约 68 倍） | `service.llm_client` |
+| `rag_probe.py` | RAG 对比实验：裸问 vs 把 README 全文拼进 prompt | 裸问答「无法访问代码库」；塞全文当时列出 8 条路由；`prompt` 28 → 1906（约 68 倍） | `service.llm_client` |
 | `chunk_probe.py` | 按字符切块 + overlap，三组参数、三个边界、两条自检（函数本体已于 11-19 搬到 `service/text_splitter.py`） | 11-12 旧版 README（4182 字符）→ `(500,0)=9`、`(500,100)=11`、`(200,50)=28` 块 | `service.text_splitter` |
 | `chunk_md.py` | 按 `##` / `###` 切块（函数本体已搬到 `service/text_splitter.py`） | 11-14 修好开头覆盖后 **13 块**（按 11-24 之前那版 README；现版已扩到 18 块），首块「（开头）」186 字符含项目简介；content 合计 5055，原文 5177，差 122 是 13 行标题被抽成 `title` | `service.text_splitter` |
 | `pdf_probe.py` | pypdf 抽本地 PDF 文本，喂给 `split_text` | 261 页 / 全文 28403 字符 / `(500,100)` 切出 72 块 | `pypdf`、`service.text_splitter` |
@@ -30,8 +30,14 @@
 | `rag_demo.py` | 手工看 `ask()` 的完整输出：答案 + 来源列表，`★` 标出真正被引用的块。原 `service/rag_pipeline.py` 里的 `print_result`，0 调用点，11-24 搬到这里（服务层不 print） | 跑一次花一次 chat；改文件顶部三行换库和问题 | `service.rag_pipeline` |
 | `agent_graph.py` | 图版 Agent：`AgentState` / `llm_node` / `tool_node` / `confirm_node` / `should_continue` / `build_graph`，被 `test_agent_graph.py` 通过 `sys.path` 引入 | 带 `__main__` 守卫（原来顶格执行，会一 import 就跑一次 API） | `langgraph`、`service.tools`、`service.llm_client` |
 | `checkpoint_probe.py` | 最小落盘探针：`SqliteSaver` + `get_state()` 读 `values` / `next` / `checkpoint_id`。带 `read` 参数时**只读不 invoke** | 两次进程 `checkpoint_id` 完全一样（`1f1eebe0-…`）、`next` 都是 `('confirm',)` ⇒ 状态从磁盘读回 | `langgraph.checkpoint.sqlite`、`service.agent_graph` |
-| `resume_across_process.py` | 跨进程恢复：`start` 起一次停在 interrupt，**另开进程**跑 `confirm` 续上 | `start` → `pending`；新进程 `confirm` → `done` + `tags.get(7)==['config']`；换错 `thread_id` → 接不上 | `service.agent_graph` |
+| `resume_across_process.py` | 跨进程恢复：`start` 起一次停在 interrupt，**另开进程**跑 `confirm` 续上；后端由 `CHECKPOINT_BACKEND` 决定 | sqlite：`start` → `pending`；新进程 `confirm` → `done` + `tags.get(7)==['config']`；换错 `thread_id` → 接不上。Redis：`c1` 同样跑通 | `service.agent_graph` |
+| `redis_restart_probe.py` | Redis 后端的容器重启验证：`c2` 停在 pending → `docker restart` → 新进程 confirm | 重启前 `c2` 14 键 / `DBSIZE=17`；挂 volume + AOF 重启后键和 `checkpoint_latest:c2` 都在；confirm → `done` + `tags[8]==['redis-restart']`。⚠️ 不挂 `/data`、不开 AOF 时重启后 `DBSIZE=0` | `service.agent_graph`、Docker `redis-stack` |
+| `token_probe.py` | 用 `sign_token` 生成三个假用户 token：普通用户 / 编辑 / 系统管理员 | 输出 `NORMAL_TOKEN=...`、`EDITOR_TOKEN=...`、`ADMIN_TOKEN=...`；后续 curl 或 `TestClient` 用 `X-User-Token` 带 | `service.auth` |
+| `perm_probe.py` | 四组越权验证走 HTTP 全链路：editor 本部门写 / editor 跨部门写 / admin 跨部门写 / user 被路由门挡 | 第 7 块 `acl` 临时改成 `["finance"]` 才有跨部门靶子；结果 `pending→done` / `no-confirm` 且 md5 不变 / `pending→done` / `403` | `app.main`、`service.auth` |
+| `eval_set.py` | 30 条评测问题集：A 模糊检索 8 / B 精确读节 7 / C 不需工具 8（`now` 4 + `[]` 4）/ D 写操作 7。每条带 `expect_tools` 和 `note` | 不是脚本，被 `eval_run.py` import | 无（纯数据） |
+| `eval_run.py` | 跑 30 条评测算四个指标：准确率 / 平均步数 / P95 / 单次成本。A/B/C 走 `agent.run`，D 走 `agent_graph.start`（判 `pending` + 块号） | **27/30 = 90%**（严格）、30/30（包含式）｜步数 1.80｜P95 3400ms｜0.001985 元/次；30 条约 0.06 元 | `service.agent`、`service.agent_graph`、`service.ai_call_log` |
 | `idempotency_probe.py` | 幂等三场景手验：同 key 两次 / 换 key，看 `tags.get_write_count()` 的增量 | 计数 `0→1→1→2`，块 8 命中幂等后仍是 `[]` | `service.agent_graph`、`service.tags` |
+| `test_checkpoint_factory.py` | **pytest**：默认后端返回 `SqliteSaver`、Redis 后端返回 `RedisSaver`、`setup()` 建两个索引 | **3 passed**；Redis 没起时后两条自动 skip，不影响第一条 | `pytest`、`service.checkpoint_factory`、`redis` |
 | `test_agent_graph.py` | **pytest**：只调 `start()` 不确认，断言 `tags.json` 一个字节没动 | 1 passed | `pytest`、`service.agent_graph` |
 | `test_idempotency.py` | **pytest**：同 key 不重复写（1→1）、换 key 会再写（1→2） | 2 passed；`tmp_path` 隔离临时库 + `monkeypatch` 换 `idempotency.conn` | `pytest`、`service.idempotency`、`service.tags` |
 | `test_fail_modes.py` | **pytest**：工具抛非 `ToolError` / 超时 / 工具名不存在 / 坏 JSON，四种都不崩 | 4 passed；前两条要假工具（要进 `TOOLS` **和** `SCHEMA_BY_NAME`），后两条不要 | `pytest`、`service.agent_graph`、`service.tools` |
@@ -89,9 +95,21 @@ A 块的 L2 度量方向、自查和存盘读回另有零消耗实测记录（�
 | 类型 | 例子 | 跑法 |
 |---|---|---|
 | 实验脚本（跑给人看） | `chunk_probe` / `retrieval_probe` / `acl_narrow` | `python tests/xxx.py` |
-| 探针（验一个机制） | `checkpoint_probe` / `resume_across_process` / `idempotency_probe` | `python tests/xxx.py [参数]` |
-| pytest（跑给机器判断） | 7 个 `test_*.py` 共 **22 条** | `pytest tests/ -v` |
+| 评测（量指标） | `eval_run`（配 `eval_set`） | `python tests/eval_run.py`，30 条真调模型，约 0.06 元 |
+| 探针（验一个机制） | `checkpoint_probe` / `resume_across_process` / `idempotency_probe` / `token_probe` | `python tests/xxx.py [参数]` |
+| pytest（跑给机器判断） | 9 个 `test_*.py` 共 **26 条** | `pytest tests/ -v` |
 
 ⚠️ **文件名必须是 `test_*.py`、函数名必须是 `test_*`**，否则 pytest 静默不收集（`collected 0 items`，不报错）。这条踩过两次：`tools_guard.py`（12-01）、`fail_modes.py`（12-05）。
 
 ⚠️ 跨进程验证（`resume_across_process.py`）**必须真的分两次启动 Python**。同进程内 `MemorySaver` 也能「恢复」，因为状态一直在内存里 —— 只有换进程才能证明真的落盘了。
+
+2026-12-09：补 Redis 后端。`checkpoint_probe.py` 仍只测 sqlite；`resume_across_process.py` 已能靠 `CHECKPOINT_BACKEND` 切后端；`redis_restart_probe.py` 专门测容器重启；新增 `test_checkpoint_factory.py` 3 条，总数 22 → **25**。⚠️ Redis 容器必须 `-v redis-stack-data:/data` + `--appendonly yes`，否则 `docker restart` 后数据清零，探针会失败。
+
+2026-12-10：加 W15 身份来源。`token_probe.py` 用 `service/auth.py` 的 `sign_token` 生成普通用户 / 管理员 token；鉴权链路用 `TestClient` 手工验证（无 token 401、改签名 401、普通用户写接口 403、普通用户只读 200），暂未进 pytest。⚠️ token payload 是明文 base64，只防篡改不加密，也没有过期时间。
+
+2026-12-11：加 W15 工具级权限。新建 `service/permissions.py`（`can_use_tool` / `can_write_chunk`）；`agent_graph.llm_node` 按角色过滤 `TOOLS_SCHEMA`（`user` 只给 3 个只读工具），`confirm_node` 在算 diff 之前做二道校验。`perm_probe.py` 四组越权全过；`test_auth.py` 1 条进 pytest，总数 25 → **26**（Redis 未起时 24 passed / 2 skipped）。`token_probe.py` 增 `EDITOR_TOKEN`。
+
+2026-12-12：加 W15 日志与指标。新建 `service/ai_call_log.py`（`log` / `recent`，**独立 `ai_call_log.db`**）、`tests/eval_set.py`（30 条）、`tests/eval_run.py`（四指标）。`agent_graph` 补 `pt` / `ct` 状态字段 + `start()` 记账。实测 **27/30 = 90%**（严格）/ 30/30（包含式）、步数 1.80、P95 3400ms、0.001985 元/次。pytest 仍是 26 条。
+⚠️ 今天踩了三个连着的坑：① `ai_call_log` 的 `conn.commit()` 缩进跑出 `log()` 函数体 → 写事务永不提交 → 另一个连接写 checkpoint 时 `database is locked`，而且同连接 `recent()` 能读到未提交数据，**看着成功其实没落盘**；② `INSERT` 的列/值写成了 `(...)` 占位符，语法错被 `except` 接住，静默一条都写不进；③ 两个连接写同一个 sqlite 文件，WAL 也救不了写-写冲突 ⇒ 记账挪到独立库。
+⚠️ `tests/eval_run.py` 会真调 30 次模型（约 0.06 元），改一次跑一次，别刷。
+⚠️ 新增的两处依赖：① `test_idempotency.py` 和 `test_agent_graph.py` 的 state / user 都补了 `role` 字段，缺了就 `KeyError: 'user'` 或被判无权限；② 这两条测试仍读**真实** `out_readme/kb_meta.json`，改库内容会让它们跟着红，后续应改成自带临时库。

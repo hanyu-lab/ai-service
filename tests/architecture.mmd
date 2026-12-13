@@ -1,0 +1,32 @@
+flowchart TD
+    A["浏览器 / curl"] --> B["入口层<br/>路由 · Pydantic 校验 · 异常转结构化响应"]
+    B --> C{"读 还是 写"}
+    C -->|"POST /agent"| D["agent.run<br/>手写 ReAct 循环"]
+    C -->|"POST /agent/write"| E["agent_graph.start<br/>LangGraph 图"]
+    D --> F["llm_node"]
+    E --> F
+    F -->|"有 tool_calls"| G["tool_node"]
+    F -->|"无 tool_calls"| Z["返回答案"]
+    G --> H["execute 三道闸<br/>工具名 / 必填 / 类型"]
+    H --> I{"哪个工具"}
+    I -->|"search_kb"| J["kb_store.search"]
+    I -->|"read_section"| K["读 kb_meta.json"]
+    I -->|"update_tag"| L["confirm_node"]
+    J --> M["embed API<br/>同步 3-5 秒"]
+    M --> N[("FAISS + kb_meta.json")]
+    K --> N
+    L --> O["interrupt<br/>等人确认，可能几分钟"]
+    O --> P{"人同意？"}
+    P -->|"是"| Q["查 idempotency<br/>没干过才 tags.set"]
+    P -->|"否"| R["返回拒绝，不写"]
+    Q --> S[("tags.json")]
+    Q --> T[("idempotency 表")]
+    G --> F
+    F -.-> U[("checkpoint 存储<br/>sqlite 或 Redis<br/>每走一步一条")]
+
+    classDef ext fill:#e8f0fe,stroke:#1a73e8,color:#174ea6
+    classDef store fill:#fff4e5,stroke:#e8710a,color:#8a4300
+    classDef fail fill:#fce8e6,stroke:#d93025,color:#a50e0e
+    class A,B,D,E,M ext
+    class N,S,T,U store
+    class F,G,H,O fail

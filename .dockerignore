@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+
+# 密钥不进镜像
+key.env
+
+# 运行时数据：靠 volume 挂进来，不烤进镜像
+checkpoints.db
+checkpoints.db-wal
+checkpoints.db-shm
+ai_call_log.db
+logs/
+
+# 向量库产物：也靠 volume
+out_*/
+
+# 测试与脚本：镜像里不需要
+tests/

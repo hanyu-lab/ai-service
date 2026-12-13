@@ -1,0 +1,26 @@
+services:
+  redis:
+    image: redis/redis-stack-server:latest
+    ports:
+      - "6380:6379"
+    volumes:
+      - redisdata:/data
+    command: ["redis-stack-server", "--appendonly", "yes"]
+
+  ai:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - key.env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./out_readme:/app/out_readme
+      - ./checkpoints.db:/app/checkpoints.db
+      - ./ai_call_log.db:/app/ai_call_log.db
+    depends_on:
+      - redis
+
+volumes:
+  redisdata:

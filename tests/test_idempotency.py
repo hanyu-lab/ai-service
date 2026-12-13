@@ -40,6 +40,7 @@ def test_same_key_does_not_write_twice(monkeypatch,fake_env,tmp_path):
      ]}
   ],
   "tools_used": [],
+  "user": {"role": "admin", "dept": "tech"},
   "idempotency_key": "k-test",
 }
 
@@ -63,6 +64,7 @@ def test_different_key_writes_again(monkeypatch,fake_env,tmp_path):
           ]}
        ],
        "tools_used": [],
+       "user": {"role": "admin", "dept": "tech"},
        "idempotency_key": "k-test",
      }
      state2={
@@ -75,6 +77,7 @@ def test_different_key_writes_again(monkeypatch,fake_env,tmp_path):
        ]}
     ],
     "tools_used": [],
+    "user": {"role": "admin", "dept": "tech"},
     "idempotency_key": "k-other",
   }
   

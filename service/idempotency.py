@@ -8,7 +8,7 @@ from datetime import datetime
 
 from config.settings import settings
 
-conn = sqlite3.connect(settings.checkpoint_db, check_same_thread=False)
+conn = sqlite3.connect(settings.checkpoint_db, check_same_thread=False, timeout=30)
 conn.execute(
     """CREATE TABLE IF NOT EXISTS idempotency (
     key     TEXT PRIMARY KEY,

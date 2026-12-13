@@ -17,3 +17,6 @@ out_readme/tags.json
 tests/knowledge_base.faiss
 tests/knowledge_base.json
 tests/out_dir/
+checkpoints.db-wal
+checkpoints.db-shm
+ai_call_log.db
