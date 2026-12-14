@@ -7,10 +7,7 @@ from config.settings import settings
 from utils.logger import logger
 from service import ai_call_log
 
-# 只剩行为约束。昨天文本版里那三段「工具清单 / Action 格式 / Observation 是谁说的」
-# 今天全删了——工具由 tools 参数声明、格式由 API 层管、工具结果有专门的 role。
-# 留下来的这句昨天漏了，代价是模型检索不到就用训练知识编了个 uvicorn main:app。
-# 最后那句引用要求是今天加的：没有它，模型答完「资料中没有」还会接着编一大段。
+# 仅保留行为约束：工具由 tools 参数声明、格式由 API 层管理、工具结果使用标准 tool role。
 SYSTEM = "你是项目文档助手。只依据工具返回的结果回答，不要使用训练数据里的知识补充。工具查不到相关内容时，直接回答「资料中没有相关内容」。凡是依据资料内容得出的结论，在句末标出所依据的块号，格式是方括号加井号加数字，例如 [#4]。一句都没用到资料时，不要标任何块号。"
 
 # 四层预算，挡「模型一直要工具」和「工具一直失败」
@@ -131,8 +128,7 @@ def run(question: str, user: dict) -> dict:
             except Exception as e:
                 result = f"工具执行失败（已重试 {MAX_RETRIES} 次）：{e}"
 
-            # 昨天的写法是 {"role":"user","content":"Observation: "+result}，借 user 的位置；
-            # 今天有专门的 tool 角色，靠 tool_call_id 认领，也不用再加前缀
+            # 使用标准 tool role 并通过 tool_call_id 与 assistant tool_calls 关联
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
 
     # ── 兜底出口：for 跑满还没拿到答案 ──

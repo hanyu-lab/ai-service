@@ -14,7 +14,7 @@ PROMPTS = {
 任务:审查下面的代码, 找出会导致 bug, 数据错误或线上故障的问题.
 
 背景:
-  个人练习项目 user-center, Spring Boot 3 + MyBatis + MySQL 8 + Redis + JWT.
+  内部用户中心服务，Spring Boot 3 + MyBatis + MySQL 8 + Redis + JWT.
   单机部署, t_user 表约 5000 行(本地测试数据), 生产预期 QPS 100 以内(假设值).
   getById 是用户详情页的主要查询入口, Redis 与 MySQL 都可用但 Redis 非高可用.
 

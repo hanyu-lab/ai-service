@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 from pypdf import PdfReader
 from service.text_splitter import split_text
-# 默认用仓库里的 tests/samples/readme.pdf；要看自己那份手册就把它当参数传进来
-#   python tests/pdf_probe.py "D:/path/to/your.pdf"
+# 默认使用 tests/samples/readme.pdf；如需测试指定文档，可通过命令行参数传入路径：
+#   python tests/pdf_probe.py "./path/to/your.pdf"
 pdf = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "samples" / "readme.pdf"
 reader = PdfReader(str(pdf))
 

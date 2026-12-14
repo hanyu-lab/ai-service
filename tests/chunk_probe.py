@@ -1,5 +1,4 @@
-# 自测：三组参数切 README，看块数 / 重叠 / 尾对齐
-# 函数本体已搬到 service/text_splitter.py（11-19），这里只留验证
+# 定长切块验证脚本：验证多组 chunk_size / overlap 参数下的块数、重叠与尾对齐
 from pathlib import Path
 from service.text_splitter import split_text
 

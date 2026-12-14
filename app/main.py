@@ -1,50 +1,33 @@
-"""ai-service 主启动文件(当前唯一入口).
+"""ai-service 应用启动入口。
 
-作用: 创建 FastAPI 应用, 把 controller/ 和 apps/ 里的路由装配上来, 再启动 uvicorn.
+装配 FastAPI 路由、请求耗时日志中间件以及统一异常处理。
 
-启动: uvicorn app.main:app --reload  ->  http://127.0.0.1:8000/docs 逐个试接口, 共 10 条:
-
-1. GET  /health                     健康检查, 返回 {"status":"ok"}
-2. GET  /ping                       路由分层演示: 路由 -> service 层 -> 模型
-3. GET  /pingtest/1                 固定路径, 必须写在 {id} 之前, 否则被通配吞掉
-4. GET  /pingtest/{id}              路径参数 + int 校验(传 abc 返回 422)
-5. GET  /history/{session_id}       路径参数 + 查询参数 limit(默认 5)
-6. POST /chat                       请求体 ChatRequest + 响应模型 ChatResponse
-7. POST /analyze                    代码分析, 返回结构化 JSON
-8. GET  /jobs/{kd}?xl=&gj=          来自 apps/app02.py, 路径参数 + 两个可选查询参数
-9. POST /agent                      只读 Agent; 需要 X-User-Token
-10. POST /agent/write               写操作两阶段; 需要 X-User-Token, 当前仅 admin
-
-身份来源: /agent 与 /agent/write 从 X-User-Token 验签取用户,
-不再接受请求体里的 dept. 401 = 没带或签名不对; 403 = 已认证但角色不够.
-
-注意: include_router 没有传 prefix, 所以路径全平铺在根上, 不是 /chat/ping.
-
-分层: app/main.py(装配) -> controller/chat.py(路由) -> service/chat_service.py(业务)
-      -> service/llm_client.py(外部调用)
-练习代码已迁到 D:/PythonProjects/practices, 与本服务无关.
+核心接口：
+- GET  /health               健康检查
+- GET  /history/{session_id} 查询多轮对话历史
+- POST /chat                 多轮问答
+- POST /analyze              代码缺陷分析（结构化 JSON 输出）
+- POST /agent                只读问答 Agent（需携带 X-User-Token）
+- POST /agent/write          两阶段写操作 Agent（需携带 X-User-Token）
 """
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils.logger import logger
 from fastapi import FastAPI,Request
-from controller import chat,analyze
-from apps.app02 import router02
+from controller import chat, analyze, agent
 import uvicorn
 import time
 from fastapi.responses import JSONResponse
 from service import llm_client,analyzer,embed_client
 from service.rag_pipeline import RagError
-from controller import agent
 from service.tools import ToolError
 from service.auth import AuthError,ForbiddenError
 
-app=FastAPI()
-app.include_router(chat.routerchat,tags=["01 路径参数+chat"])#读routerchat这张表
-app.include_router(router02,tags=["02 查询参数"])
-app.include_router(analyze.routeranalyze, tags=["03 代码分析"])
-app.include_router(agent.routeragent, tags=["04 Agent"])
+app = FastAPI(title="ai-service", description="RAG 与 Agent 问答服务")
+app.include_router(chat.routerchat, tags=["对话问答"])
+app.include_router(analyze.routeranalyze, tags=["代码分析"])
+app.include_router(agent.routeragent, tags=["智能体"])
 #中间件计算耗时
 @app.middleware("http")
 async def log_request_timing(request,call_next):

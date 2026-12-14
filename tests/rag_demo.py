@@ -1,16 +1,10 @@
 # tests/rag_demo.py
-# 手工看 ask() 的完整输出：答案 + 来源列表，★ 标出「真正被引用」的块。
+# 手动验证 ask() 的完整输出：回答正文 + 来源列表（★ 标出被回答引用的文档块）。
 #
-# 为什么不在 service 里：service 层不 print，展示归调用方管。这个函数原来是
-# service/rag_pipeline.py 里的 print_result，11-24 清理时发现 0 个调用点、
-# 而且违反上面那条原则，搬到这里。
-#
-# 跑法（项目根目录、venv 已激活）：
+# 运行方式（项目根目录、虚拟环境已激活）：
 #   .venv\Scripts\python.exe tests\rag_demo.py
-# 换成自己的库和问题，改下面三行就够。
 #
-# ⚠️ 会真调一次 chat（花钱）。只想看检索结果、不想调模型的话，用 tests/rag_chain.py 的 retrieve()。
-# ⚠️ OUT_DIR 指向的库里必须有 acl 字段（11-22 之后建的库才有，更早的读出来会 KeyError）。
+# 注意：本脚本会发起真实模型调用；目标索引需包含 acl 元数据字段。
 
 from pathlib import Path
 

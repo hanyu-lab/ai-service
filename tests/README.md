@@ -1,136 +1,78 @@
-# tests/ 脚本说明
+# tests/ 测试与验证说明
 
-这个目录放两类东西：**实验脚本**（跑给人看输出）和 **pytest 用例**（跑给机器判断对错）。另外有几个履约用的探针，专门验证某个机制真的成立（跨进程、容器重启、越权拦截）。
+本目录包含自动化单元测试（`pytest`）、指标评测脚本、机制验证探针以及切块/检索评估脚本。
 
-## 跑法
+## 一、运行约定
 
-**实验脚本 / 探针**：项目根目录、venv 已激活时
+1. 建议在项目根目录激活虚拟环境并完成可编辑安装（`pip install -e .`），以确保脚本可直接 `import service.*`、`config.*`。
+2. `pytest` 仅收集符合 `test_*.py` 命名且测试函数以 `test_*` 开头的用例。
+
+---
+
+## 二、测试与脚本清单
+
+### 1. pytest 自动化测试套件（26 条）
 
 ```bash
-.venv\Scripts\python.exe tests\<脚本名>.py
+.venv\Scripts\python.exe -m pytest tests/ -v
 ```
 
-**pytest**：
+绝大多数用例通过 `monkeypatch` 与 `tmp_path` 隔离外部模型 API 与文件系统离线运行；`test_checkpoint_factory.py` 中涉及 Redis 的 `2` 条用例在本地未启动 Redis Stack 时会自动 skip。
+
+| 文件 | 用例数 | 覆盖范围 |
+|---|---|---|
+| `test_pipeline.py` | 4 | 空文件（`EMPTY_DOC`）、不支持后缀（`UNSUPPORTED`）、未知部门返回空、ACL 双向过滤 |
+| `test_guard.py` | 4 | `/analyze` 的 `Literal` 枚举拦截及空输出/坏 JSON/非法字段三类重试 |
+| `test_tools.py` | 4 | `execute()` 必填项缺失、参数类型错误、多余参数与未知工具拦截 |
+| `test_agent.py` | 3 | ReAct 坏参数不触发调用、达最大步数终止、`search_kb` 部门过滤透传 |
+| `test_agent_graph.py` | 1 | `start()` 未确认前不触发磁盘写入（`tags.json` 零改动） |
+| `test_idempotency.py` | 2 | 同 `idempotency_key` 幂等跳过重复写入、换 key 正常执行 |
+| `test_fail_modes.py` | 4 | 工具非预期异常、超时熔断、未知工具名、非法 JSON 参数降级处理 |
+| `test_checkpoint_factory.py` | 3 | 默认 SQLite 后端、`CHECKPOINT_BACKEND=redis` 切换与 RediSearch 索引初始化 |
+| `test_auth.py` | 1 | `editor` 跨部门写块越权拦截（不进入 `pending` 且不写盘） |
+
+### 2. 评测集与四指标统计
 
 ```bash
-.venv\Scripts\python -m pytest tests/ -v
+.venv\Scripts\python.exe tests/eval_run.py
 ```
 
-⚠️ `service` 在 `pyproject.toml` 的 `packages` 里，所以 `tests/` 里的脚本 import `service.*` 不用补路径。反过来不行——`tests` 不在 `packages`，`service` 不能 import `tests` 里的任何东西。
+- `eval_set.py`：包含 `30` 条评测问题（模糊检索 `8`、精确读节 `7`、通用问答与时间查询 `8`、写操作 `7`）。
+- `eval_run.py`：调用 `agent.run` 与 `agent_graph.start`，按 `trace_id` 关联 `ai_call_log.db`，输出工具调用准确率（严格口径与包含式口径）、平均步数、P95 延迟与单次平均成本。（需配置有效 `key.env`，会发起真实模型调用。）
 
-**pytest 文件名必须 `test_*.py`、函数名必须 `test_*`**，否则静默不收集（显示 `collected 0 items`，不报错）。这是最容易把"没测"当成"测过了"的地方。
+### 3. 机制验证探针
 
-## 脚本清单
+用于验证单进程内难以复现的跨进程、持久化与鉴权链路：
 
-### 检索与切块
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `rag_probe.py` | 对比实验：裸问 vs 把整份 README 拼进 prompt | 裸问会答「无法访问代码库」；整份塞进去 prompt 从 28 token 涨到约 1900（≈68 倍），说明这条路不可扩展 | `service.llm_client` |
-| `chunk_probe.py` | 按字符切块 + overlap，三组参数、三个边界、两条自检 | 步长 = `chunk_size - overlap`；`overlap >= chunk_size` 抛 `ValueError` | `service.text_splitter` |
-| `chunk_md.py` | 按 `##` / `###` 切块 | 当前 README（20815 字符）切出约 40 块，`ingest` 再过滤不足 20 字符的空块后用 38 块；首块收第一个 `##` 之前的内容，标题抽出成 `title` | `service.text_splitter` |
-| `pdf_probe.py` | `pypdf` 抽 PDF 文本，喂给 `split_text` | 默认读 `tests/samples/readme.pdf`；要看自己的 PDF 就把路径当参数传 | `pypdf`、`service.text_splitter` |
-| `format_compare.py` | 同一份内容存 md / txt / pdf / docx，各 `load()` + `split_by_heading()` | 比块数和首尾边界；pdf 会带页脚（`file:///...` 那行），其余格式不带 | `service.text_splitter`、`service.document_loader` |
-| `retrieval_probe.py` | 关键词检索对照，证明字面匹配的天花板 | 写的是 `uvicorn app.main:app`，问「怎么把服务跑起来」用「跑起来」去匹配 → **0 命中** | `service.text_splitter` |
-
-### 向量与嵌入
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `embed_probe.py` | 余弦相似度 + 四组文本对 | 「苹果手机 vs 苹果一斤」字面像、意思不同，分数反而高——字面相似不等于语义相似；带 `__main__` 守卫 | `service.embed_client`、`numpy` |
-| `semantic_search.py` | 向量检索最小内核：问题 + 标题一次批处理转向量，余弦降序取 top3 | 同一个「怎么把服务跑起来」，关键词法 0 命中，「三、启动」向量排第一（0.6381） | `service.text_splitter`、`embed_client` |
-| `knowledge_base.py` | 知识库主体：切块 → 一次 embed → 归一化 → `IndexFlatIP` 入库 → 双文件存盘 → 读回 → 查 top3 | 证明「向量和原文分开存」可行：`.faiss` 只存数字，原文在 `.json` | `service.text_splitter`、`embed_client`、`numpy`、`faiss` |
-| `kb_store_probe.py` | 服务层验证：README → `load()` → 切块 → 补元数据 → `build()` → `load()` → `search()` 串一遍 | 第一次「新建」、第二次「读回」——`load()` 不调 embed，省一次 API | `service.kb_store`、`service.document_loader` |
-
-### 权限过滤
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `acl_demo.py` | 建一个 4 来源 / 20 块的验证库，主题故意跨部门交叉 | 产物 `out_acl_demo/`。`acl_matrix.py` 和 `acl_split.py` 依赖它，**跑之前先跑这个建库** | `service.rag_pipeline` |
-| `acl_matrix.py` | 四身份 × 四文档，16 格挑 8 格，每个身份的「能答」和「应拦」各验一次 | 只验「拦得住」不验「放得通」的话，一个全拦死的实现也能通过；所以要成对验 | `service.rag_pipeline`；依赖 `out_acl_demo/` |
-| `acl_split.py` | 宽召回后过滤 vs 按部门分库，哪个好 | 分库不改变排序（top1 差 ≤0.001），只改变「能不能被看到」；产物 `out_tech/` `out_hr/` `out_finance/` | `service.kb_store`、`service.embed_client` |
-| `acl_narrow.py` | 可见占比 → 「拿不满 k 条」的概率，每档 500 种随机权限配置 | `10%→100%`｜`15%→62.3%`｜`20%→25.6%`｜`30%→1.2%`｜`50%→0%` ⇒ 可见占比低于 30% 就会频繁取不满 k 条 | `service.embed_client`、`numpy` |
-
-### RAG 链路
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `rag_chain.py` | `retrieve(question, k)` 接 `kb_store.search`，`ask()` 拼 prompt → `chat()` → `{answer, sources}` | 库里明确没有的问题（「明天天气怎么样」）答「资料中没有相关内容」，不编造 | `service.kb_store`、`service.llm_client` |
-| `rag_demo.py` | 手工看 `ask()` 的完整输出：答案 + 来源列表，`★` 标出真正被引用的块 | 跑一次花一次 chat；改文件顶部三行换库和问题 | `service.rag_pipeline` |
-
-### Agent 与 checkpoint
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `agent_graph.py` | 图版 Agent 的参考实现（`AgentState` / 各节点 / `build_graph`），被 `test_agent_graph.py` 通过 `sys.path` 引入 | 带 `__main__` 守卫，import 时不会自己跑一次 API | `langgraph`、`service.tools` |
-| `checkpoint_probe.py` | 最小落盘探针：`SqliteSaver` + `get_state()` 读 `values` / `next` / `checkpoint_id` | 两次进程读到同一个 `checkpoint_id`、`next` 都是 `('confirm',)` ⇒ 状态确实从磁盘读回；带 `read` 参数时只读不 invoke | `langgraph.checkpoint.sqlite`、`service.agent_graph` |
-| `resume_across_process.py` | 跨进程恢复：`start` 停在 interrupt，**另起一个 Python 进程**跑 `confirm` 续上 | 后端由 `CHECKPOINT_BACKEND` 决定；换错 `thread_id` 接不上 | `service.agent_graph` |
-| `redis_restart_probe.py` | Redis 后端：停在 pending → `docker restart` → 新进程 confirm | 必须 `-v ...:/data` + `--appendonly yes`，否则重启后 `DBSIZE=0`、数据全丢 | `service.agent_graph`、Docker `redis-stack` |
-| `idempotency_probe.py` | 幂等三场景手验：同 key 两次 / 换 key，看 `tags.get_write_count()` 的增量 | `tags.set` 天然幂等，**同 key 两次 md5 一样，光看 md5 验不出来**，必须看执行次数 | `service.agent_graph`、`service.tags` |
-
-⚠️ **跨进程验证必须真的分两次启动 Python。** 同进程内 `MemorySaver` 也能「恢复」，因为状态一直在内存里——只有换进程才能证明真的落盘了。
-
-### 鉴权与权限
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `token_probe.py` | 用 `sign_token` 生成三个假用户 token：普通用户 / 编辑 / 系统管理员 | 输出 `NORMAL_TOKEN=` / `EDITOR_TOKEN=` / `ADMIN_TOKEN=`，供 curl 或 `TestClient` 用 `X-User-Token` 带 | `service.auth` |
-| `perm_probe.py` | 四组越权走 HTTP 全链路：editor 本部门写 / editor 跨部门写 / admin 跨部门写 / user 被路由门挡 | 跨部门那组需要目标块 `acl` 不含调用者部门；结果期望 `pending→done` / `no-confirm` 且 `tags.json` md5 不变 / `pending→done` / `403` | `app.main`、`service.auth` |
-
-### 评测
-
-| 脚本 | 做什么 | 输出 / 注意 | 依赖 |
-|---|---|---|---|
-| `eval_set.py` | 30 条评测问题集：模糊检索 8 / 精确读节 7 / 不需工具 8（`now` 4 + `[]` 4）/ 写操作 7 | 纯数据，被 `eval_run.py` import；每条带 `expect_tools` 和 `note` | 无 |
-| `eval_run.py` | 跑 30 条算四个指标：工具调用准确率 / 平均步数 / P95 延迟 / 单次成本 | **会真调 30 次模型，约 0.06 元**，改一次跑一次。口径见根 README「八、评测与指标」 | `service.agent`、`service.agent_graph`、`service.ai_call_log` |
-
-### pytest
-
-| 文件 | 条数 | 盯什么 |
+| 脚本 | 验证目标 | 说明 |
 |---|---|---|
-| `test_pipeline.py` | 4 | 空文件 → `RagError("EMPTY_DOC")`、`.xyz` → `UNSUPPORTED`、越权返回空而不是 500、acl 过滤双向（不泄露 + 不误杀共享块） |
-| `test_guard.py` | 4 | `/analyze` 的 `Literal` 校验 + 三种重试（空内容、坏 JSON、非法字段） |
-| `test_tools.py` | 4 | `execute` 三道闸：缺必填、类型错、多传键、工具名不存在 |
-| `test_agent.py` | 3 | 手写循环：坏参数时工具不被调、撞 `MAX_STEPS`、`search_kb` 按 dept 过滤 |
-| `test_agent_graph.py` | 1 | 只 `start` 不确认时 `tags.json` 一个字节没动 |
-| `test_idempotency.py` | 2 | 同 key 不重复写、换 key 会再写 |
-| `test_fail_modes.py` | 4 | 工具抛非 `ToolError` / 超时 / 工具名不存在 / 坏 JSON，四种都不崩 |
-| `test_checkpoint_factory.py` | 3 | 默认后端是 `SqliteSaver`、Redis 后端是 `RedisSaver`、`setup()` 建两个索引（Redis 没起时后两条自动 skip） |
-| `test_auth.py` | 1 | editor 写别的部门的块：不进 `pending`、`tags.json` 根本没生成 |
+| `checkpoint_probe.py` | SQLite Checkpoint 落盘与 `get_state()` 读取 | 支持传入 `read` 只读检查 `checkpoint_id` 与 `next` |
+| `resume_across_process.py` | 跨进程中断恢复（`start` / `confirm`） | 需分两次独立启动 Python 进程；支持 `CHECKPOINT_BACKEND` 切换后端 |
+| `redis_restart_probe.py` | Redis Stack 容器重启后状态保留 | 需开启 AOF 与命名卷挂载 |
+| `idempotency_probe.py` | 幂等键防重放计数验证 | 验证同 key 复用与换 key 增量写入 |
+| `token_probe.py` | HMAC-SHA256 Token 签发与验签 | 生成不同角色测试 Token 验证 `401` / `403` |
+| `perm_probe.py` | 工具级与块级越权拦截 | 验证越权请求在 `confirm_node` 算 diff 前拒绝 |
 
-合计 26 条。
+### 4. 切块与检索评估脚本
 
-## 存盘产物
-
-| 路径 | 装什么 | 大小 |
+| 脚本 | 用途 | 外部依赖 |
 |---|---|---|
-| `out_readme/` | 当前 README 的向量库：**38 块**（0 = 开头，1 = 目录结构，…，37 = 已知限制） | `kb.faiss` 155693 B = 38×1024×4+45；`kb_meta.json` 36492 B |
-| `out_readme/tags.json` | 块标签：`{"7": ["config"]}`，块号存成字符串 | 随标签增长 |
-| `out_acl_demo/` | `acl_demo.py` 的产物（4 来源 / 20 块），`acl_matrix` / `acl_split` 依赖它 | 需先跑 `acl_demo.py` 重建 |
-| `out_tech/` `out_hr/` `out_finance/` | `acl_split.py` 的分库产物（各 10 块） | 需先跑 `acl_split.py` |
-| `agent_graph.mmd` | `app.get_graph().draw_mermaid()` 生成的图定义。`-->` 实线＝`add_edge`，`-.->` 虚线＝条件边 | ~700 B |
+| `chunk_probe.py` / `chunk_md.py` | 定长滑窗切块与按 `##` 标题切块边界对比 | 无 |
+| `pdf_probe.py` / `format_compare.py` | PDF 分页抽取及 `txt/md/pdf/docx` 四格式切分对比 | `pypdf` / `python-docx` |
+| `kb_store_probe.py` | 文档入库建索引、磁盘加载与检索端到端验证 | Embedding API |
+| `retrieval_probe.py` | 关键词匹配检索对照 | 无 |
+| `embed_probe.py` / `semantic_search.py` | 余弦相似度度量与语义向量排序验证 | Embedding API |
+| `knowledge_base.py` / `rag_chain.py` / `rag_demo.py` | RAG 完整检索链与带来源引用输出验证 | Embedding + LLM API |
+| `rag_probe.py` | 裸问与塞入全量上下文 token 对比 | LLM API |
+| `acl_demo.py` / `acl_matrix.py` | 多部门测试库构建与权限矩阵隔离验证 | Embedding + LLM API |
+| `acl_split.py` / `acl_narrow.py` | 宽召回后过滤 vs 分库对比，及 500 轮随机权限矩阵漏召回概率模拟 | Embedding API |
+| `agent_graph.py` / `agent_loop.py` / `fc_loop.py` | 状态图导出、ReAct 原型与原生 Function Calling 验证 | LLM API |
+| `test_guard.py` | `/analyze` 结构化校验与异常重试独立脚本 | 离线 mock + 1 条校验 |
 
-`.faiss` 和 `.json` 为什么必须分开：向量文件里**一个字符都没存**，只存 1024 维 float32；`source` / `page` / `index` / `acl` 全在 json 里。拿 `open('out_readme/kb.faiss','rb').read().count(b'README')` 去数，结果是 `0`。
+---
 
-两份靠行号对齐：FAISS 只存数字，`search` 返回的 `I` 是行号，原文要按同一个下标去 json 里取。
+## 三、目录内附属文件说明
 
-## 被 service 层复用的函数
-
-| 函数 | 位置 | 形状 |
-|---|---|---|
-| `split_text(text, chunk_size, overlap)` | `service/text_splitter.py` | `list[str]`，步长 = `chunk_size - overlap` |
-| `split_by_heading(text)` | `service/text_splitter.py` | `list[dict]`，每块 `{"title", "content"}`；最外层 `#` 不单独成章节；没有 `##` 行时只产出 1 块 |
-| `cosine_similarity(a, b)` | `embed_probe.py` | `float`，`np.dot / (norm(a) * norm(b))` |
-| `load(path)` | `service/document_loader.py` | `str`，按后缀分派 txt / md / pdf / docx，未知后缀抛 `ValueError` |
-| `load_pages(path)` | `service/document_loader.py` | `list[tuple[int, str]]`，pdf 逐页返回、其它格式返回 `[(1, 全文)]`；页号 **1-based**，扫描页兜成 `""` |
-| `embed(texts)` | `service/embed_client.py` | `list[list[float]]`，一次请求批处理多条，每条 1024 维；异常转 `EmbedError` |
-| `detect_boilerplate(chunks, threshold=0.5, max_len=40)` | `service/cleaner.py` | `list[str]`，返回归一化后的噪声模式。判据是「出现在超过 50% 的块里」，数字先抹成 `#` 再统计；超过 40 字的行不参与 |
-| `strip_boilerplate(chunks, patterns)` | `service/cleaner.py` | `int`，返回删掉的行数，**原地改 `c["text"]`**。删除时用同一套 `re.sub(r"\d+", "#", ...)` 归一化，否则具体页码匹配不上归一化后的模式 |
-
-`chunk_probe.py` / `chunk_md.py` / `embed_probe.py` 有 `__main__` 守卫，被 import 时不会跑自己的验证输出。
-
-## 两条使用上的约定
-
-**`eval_run.py` 会真调模型。** 30 条约 0.06 元（空闲价），改一次跑一次，别反复跑刷数据。
-
-**Redis 容器必须持久化。** `docker run` 或 compose 里少了 `-v ...:/data` + `--appendonly yes`，`docker restart` 之后 `DBSIZE=0`，所有 checkpoint 消失，`redis_restart_probe.py` 会失败。
+- `tests/samples/`：多格式样本文件（`readme.txt` / `readme.pdf` / `readme.docx`），供离线格式对比与自动化测试读取。
+- `tests/agent_graph.mmd` & `tests/architecture.mmd`：由工作流定义导出的 Mermaid 流程图源码。
+- `tests/knowledge_base.faiss` / `tests/knowledge_base.json` / `tests/out_dir/`：离线脚本示例索引产物。

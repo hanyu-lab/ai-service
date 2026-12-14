@@ -8,4 +8,4 @@ version = "0.1.0"
 requires-python = ">=3.12"
 
 [tool.setuptools]
-packages = ["app", "apps", "config", "controller", "service", "utils"]
+packages = ["app", "config", "controller", "service", "utils"]

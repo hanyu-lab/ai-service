@@ -35,7 +35,7 @@ def run(question: str) -> str:
             match= re.search(r"Action Input:\s*(.*)", reply)#从回复里抓出 now
             parms= match.group(1).strip() if match else ""#取括号里抓到的部分 → "now"
             fun= TOOLS.get(m.group(1))#从表里取到 now 函数本身
-            result= fun(parms) if fun else "没有这个工具：" + m.group(1)#真的执行 → 拿到 2026-11-25 14:48:03
+            result= fun(parms) if fun else "没有这个工具：" + m.group(1) # 执行工具并获取返回结果
             print("  选择：", m.group(1), parms)
             print("  结果：", result[:60])
             messages.append({"role": "assistant", "content": reply})

@@ -13,7 +13,7 @@ if __name__ == "__main__":
         "role": "user",
         "dept": "tech",
     }
-    # 系统管理员：跨部门；今天用于验证写接口的角色门。
+    # 系统管理员：跨部门权限，用于验证写接口权限边界。
     admin_user = {
         "user_id": 1,
         "name": "nike",

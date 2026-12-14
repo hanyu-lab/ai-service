@@ -1,29 +1,13 @@
-# 路由层：只负责“有哪些 URL、收什么参数、交给谁处理”，不做业务判断
-from service import chat_service,chat_session
+# 对话路由层：负责参数绑定与请求转发
 from fastapi import APIRouter
-from service.schemas import ChatRequest,ChatResponse
+from service import chat_session
+from service.schemas import ChatRequest, ChatResponse
 
 
-routerchat=APIRouter()
-#这个字典在进程内存，重启 uvicorn 就清空
-#生产环境该存 Redis（user-center 里存 token 就是 Redis）
-#所以想每次重启项目后ai还能记住之前的对话就需要把session字典存到redis缓存中，
+routerchat = APIRouter()
+# 进程内会话存储；服务重启后清空，多实例部署时可替换为外部缓存
 sessions = {}
 
-
-@routerchat.get("/ping")
-def ping():
-  return{"answer": chat_service.chat("连接测试")}
-
-#路径参数(匹配按声明顺序，第一个命中生效)(固定路径优先于路径参数)
-@routerchat.get("/pingtest/1")
-def pingtest1():
-  return{"user_id":"root user"}
-
-@routerchat.get("/pingtest/{id}")
-def pingtest(id:int):
-  
-  return{"answer":id}
 
 @routerchat.get("/history/{session_id}")
 def history(session_id,limit: int = 5):

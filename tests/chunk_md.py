@@ -1,5 +1,4 @@
-# 自测：看 split_by_heading 切出来的块数与每块长度，再对照定长切在章边界断开的后果
-# 函数本体已搬到 service/text_splitter.py（11-19），这里只留验证
+# 标题切分验证脚本：检查 split_by_heading 的分块边界与定长切分的差异
 from pathlib import Path
 from service.text_splitter import split_by_heading
 
