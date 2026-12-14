@@ -13,7 +13,7 @@ from config.settings import settings
 #{"text": "块正文", "source": "README.md", "page": None, "index": 0}
 # 取每块 text 一次批处理 embed() → float32 → normalize_L2 → IndexFlatIP(1024) → add → 写 kb.faiss + kb_meta.json
 
-# ── 权限过滤（11-22 任务3）──
+# ── 权限过滤 ──
 # acl 是块级字段：["tech"] 只有技术部能看，["tech","hr"] 两个部门都能看。
 # 它不在向量里（FAISS 条目只有 1024 个 float32，存不了字符串），存在 kb_meta.json，
 # 过滤在 search() 里做 —— 必须在块进入 prompt 之前，不能留给模型回答阶段判断。
