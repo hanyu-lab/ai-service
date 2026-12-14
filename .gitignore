@@ -4,7 +4,11 @@ __pycache__/
 .pytest_cache/
 key.env
 logs/
-checkpoints.db
+
+# 数据库与运行产物：.db 本体、-wal/-shm、损坏备份（.corrupt-*）都不进版本库
+checkpoints.db*
+ai_call_log.db*
+
 *.egg-info/
 
 # 向量库产物：能重建，不进版本库
@@ -17,6 +21,3 @@ out_readme/tags.json
 tests/knowledge_base.faiss
 tests/knowledge_base.json
 tests/out_dir/
-checkpoints.db-wal
-checkpoints.db-shm
-ai_call_log.db

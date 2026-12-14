@@ -50,7 +50,7 @@
 | `knowledge_base.json` | 13 个块的标题、正文、顺序（文本） | 8564 B |
 | `out_dir/kb.faiss` | `kb_store.build()` 写出的向量库，13 行归一化向量 + 索引头 | 53293 B |
 | `out_dir/kb_meta.json` | 同一次 build 写出的块 + 元数据：`text` / `source` / `page` / `index` | 9022 B |
-| `out_readme/` | **13 块，是 11-24 之前那版 README 建的** —— 当前 README 已扩到 18 块，重建才一致（`page` 全 `None`，来源 `README.md`） | 53293 / 9022 B |
+| `out_readme/` | **38 块，12-14 按 20657 字符的 README 重建**。重建前是 13 块（11-24 前那版），落后三天文档——工具级权限、评测指标、Docker 部署全都检索不到；`dropped: 2` 是清洗后不足 20 字符的空块 | `kb.faiss` 155693 = 38×1024×4+45；`kb_meta.json` 36492 B |
 | `out_pdf/`（12-05 已删） | 261 页操作手册的库（按页切 272 块，`page` 1~261 全有值）。删是因为它是 W10 的实验产物、能重建，占 912K | — |
 | `out_acl_demo/`（12-05 已删） | `acl_demo.py` 的产物（4 来源 / 20 块）。删同理，W12 实验已完成 | — |
 | `agent_graph.mmd` | `app.get_graph().draw_mermaid()` 生成的图定义（纯文本）。`-->` 实线＝`add_edge`，`-.->` 虚线＝条件边 | ~700 B |
