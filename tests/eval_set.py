@@ -11,7 +11,7 @@ expect_tools 的口径：**这条题的正确答案最少需要哪个工具**，
   A 模糊检索 8  —— 答案在文档里，但不知道在哪节
   B 精确读节 7  —— 点名标题，标题必须是当前 README 的章节名
   C 不需工具 8  —— now 4 条 + 真正不需要外部信息的 4 条
-  D 写操作   7  —— 块号必须在当前库里存在（当前 16 块，0-15）
+  D 写操作   7  —— 块号必须在当前库里存在（当前 17 块，0-16）
 """
 
 EVAL_SET = [
@@ -70,16 +70,16 @@ EVAL_SET = [
     # ── D 写操作（7）—— 块号覆盖不同块，别都挤在同一个 ──
     {"q": "给第 0 块打上 eval 标签", "expect_tools": ["update_tag"],
      "note": "D/块 0 = 开头"},
-    {"q": "给第 3 块打上 config 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 3 = 本地安装"},
-    {"q": "给第 5 块打上 api 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 5 = 本地运行"},
-    {"q": "给第 8 块打上 test 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 8 = 身份认证与角色权限"},
-    {"q": "给第 10 块打上 script 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 10 = POST /agent/write"},
-    {"q": "给第 11 块打上 log 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 11 = 统一错误响应"},
-    {"q": "给第 12 块打上 limit 标签", "expect_tools": ["update_tag"],
-     "note": "D/块 12 = 服务层 RAG 能力"},
+    {"q": "给第 4 块打上 config 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 4 = 本地安装"},
+    {"q": "给第 6 块打上 api 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 6 = 本地运行"},
+    {"q": "给第 9 块打上 test 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 9 = 身份认证与角色权限"},
+    {"q": "给第 11 块打上 script 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 11 = POST /agent/write"},
+    {"q": "给第 12 块打上 log 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 12 = 统一错误响应"},
+    {"q": "给第 13 块打上 limit 标签", "expect_tools": ["update_tag"],
+     "note": "D/块 13 = 服务层 RAG 能力"},
 ]

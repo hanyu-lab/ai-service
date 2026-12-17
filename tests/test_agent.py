@@ -40,7 +40,7 @@ def test_bad_args_tool_not_called(monkeypatch):
         return responses.pop(0), SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15)
     monkeypatch.setattr(agent.llm_client, "chat", fake_chat)     # 换模块里的函数
    
-    r = agent.run("测试问题", {"dept": "tech"})
+    r = agent.run("测试问题", {"dept": "tech", "role": "editor"}, use_cache=False)
 
     assert called == []                    # 坏参数下工具本体一次没跑
     assert r["answer"] == "这是最终答案 [#2]"  # 错误被回填后，模型重新生成，第二轮正常收尾
@@ -56,7 +56,7 @@ def test_reach_max_steps(monkeypatch):
 
     monkeypatch.setattr(agent.llm_client, "chat", fake_chat)
 
-    r = agent.run("测试问题", {"dept": "tech"})
+    r = agent.run("测试问题", {"dept": "tech", "role": "editor"}, use_cache=False)
 
     assert r["steps"] == agent.MAX_STEPS
     assert "最大步数" in r["answer"]

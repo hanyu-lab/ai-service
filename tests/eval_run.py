@@ -44,7 +44,7 @@ for i, case in enumerate(EVAL_SET, 1):
         ok = actual == ["update_tag"] and (want is None or want == got)
         extra = f"块号 {got}"
     else:
-        r = agent.run(q, USER)
+        r = agent.run(q, USER,use_cache=False)
         actual = r["tools_used"]
         ok = set(actual) == set(expect)
         trace_id = r["trace_id"]

@@ -31,6 +31,7 @@ ai-service/
 │  ├─ rag_pipeline.py         RAG 服务编排（ingest 建库 / ask 检索问答与引用溯源）
 │  ├─ tools.py                工具声明、函数表与三道参数校验闸
 │  ├─ agent.py                只读问答 Agent：手写 ReAct 循环与四层预算上限
+│  ├─ answer_cache.py         Redis 答案缓存：键生成、读写与写前准入判断
 │  ├─ agent_graph.py          写操作 Agent：LangGraph 状态图、人工确认中断与状态恢复
 │  ├─ checkpoint_factory.py   Checkpointer 工厂（按配置切换 SQLite / Redis Stack）
 │  ├─ auth.py                 HMAC-SHA256 签名 Token 签发、验签与 FastAPI 鉴权依赖
@@ -81,6 +82,15 @@ flowchart TD
     F -.-> S[("Checkpoint Store (SQLite / Redis)")]
 ```
 
+### 答案缓存（`/agent`）
+
+只读问答结果按请求维度缓存在 Redis 中，命中时直接返回，跳过检索与模型调用：
+
+- **缓存键**：`ans:{kb_version}:{dept}:{role}:{sha256(规范化问题)[:16]}`。规范化仅去除首尾空白并折叠连续空白；部门、角色参与键，避免跨权限复用；知识库版本参与键，重建知识库后变更 `kb_version` 即失效旧缓存。
+- **写入准入**：本轮工具调用包含 `now`（时间敏感）或答案为「资料中没有相关内容」时不写入；命中返回前会重新生成 `trace_id`。
+- **过期与失效**：TTL 由 `cache_ttl_minutes` 控制，Redis 自动过期；命中与未命中均记入 `logs/ai-service.log`，命中请求不写 `ai_call_log`（无模型调用）。
+- **适用边界**：精确匹配，同义词或不同问法不共享缓存；`/chat`（多轮会话）与 `/agent/write`（两阶段状态机）不接入；评测脚本通过 `use_cache=False` 关闭缓存。
+
 ---
 
 ## 环境要求与配置
@@ -120,6 +130,8 @@ AUTH_SECRET=your-64-char-hex-secret
 | `checkpoint_db` | `checkpoints.db` | SQLite 状态库文件路径 |
 | `redis_url` | `redis://localhost:6380` | Redis Stack 连接地址 |
 | `checkpoint_ttl_minutes` | `1440` | Redis Checkpoint 过期时间（分钟，`-1` 为永不过期） |
+| `cache_ttl_minutes` | `60` | 答案缓存过期时间（分钟） |
+| `kb_version` | `v1` | 知识库版本号（参与缓存键；重建知识库后更新以失效旧缓存） |
 
 ---
 
@@ -307,3 +319,4 @@ result = rag_pipeline.ask("服务如何启动", "out_readme", {"dept": "tech"})
 - **鉴权增强**：当前 HMAC Token 暂未包含 `exp` 过期时间与主动吊销机制，生产接入需替换为带过期校验的标准 JWT；`/agent/write` 二阶段 `resume()` 当前沿用 `start()` 存入 State 的用户上下文，尚未对确认人身份二次鉴权。
 - **RAG 过滤边界与接口暴露**：FAISS `IndexFlatIP` 采用 `k × factor` 宽召回 + 后过滤，可见块占比低于 `30%` 时存在漏召回概率，部门数较多或需复杂元数据过滤时应迁移至原生支持 Metadata Filter 的向量数据库（如 pgvector / Milvus / Qdrant）；`rag_pipeline` 目前仅作为服务层能力暴露，暂未挂载独立 HTTP 上传/问答端点。
 - **状态库运维与幂等生命周期**：`idempotency` 表目前固定使用 SQLite 且暂无定时清理；SQLite 侧 Checkpoint 清理需显式调用 `service/ttl.py` 的 `cleanup()`（尚未挂载后台定时任务）；`start()` 复用已存在 `thread_id` 时暂未做冲突拦截。
+- **答案缓存边界**：缓存键为规范化问题的精确哈希，语义相同但措辞不同的问题不会命中；`kb_version` 变更后旧键不再被读取，但仍在 Redis 中留存至 TTL 到期；仅 `/agent` 接入缓存，`/chat` 与 `/agent/write` 不缓存。

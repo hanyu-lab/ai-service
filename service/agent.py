@@ -6,6 +6,7 @@ from service.tools import TOOLS_SCHEMA, TOOLS, execute, ToolError
 from config.settings import settings
 from utils.logger import logger
 from service import ai_call_log
+from service import answer_cache
 
 # 仅保留行为约束：工具由 tools 参数声明、格式由 API 层管理、工具结果使用标准 tool role。
 SYSTEM = "你是项目文档助手。只依据工具返回的结果回答，不要使用训练数据里的知识补充。工具查不到相关内容时，直接回答「资料中没有相关内容」。凡是依据资料内容得出的结论，在句末标出所依据的块号，格式是方括号加井号加数字，例如 [#4]。一句都没用到资料时，不要标任何块号。"
@@ -35,8 +36,17 @@ def _run_with_retry(name, args,user):
                 raise                  # 重试用完还是失败，往上抛
 
 
-def run(question: str, user: dict) -> dict:
+def run(question: str, user: dict, use_cache: bool = True) -> dict:
     # 放在函数里：每次调用要一份新的历史。复用模块级的那份，第二次跑会带着上一次的对话
+
+    key = answer_cache.make_key(question, user, settings.kb_version)
+    if use_cache:
+        cached = answer_cache.get(key)
+        if cached is not None:
+            cached["trace_id"] = uuid.uuid4().hex[:8]
+            logger.info(f"agent | cache=hit | q={question[:30]} | key={key}")
+            return cached
+        logger.info(f"agent | cache=miss | q={question[:30]} | key={key}")
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
@@ -54,8 +64,11 @@ def run(question: str, user: dict) -> dict:
                         f"agent | trace={trace_id} | q={question[:30]} | tools={tools_used} | "
                         f"tok={pt+ct} | {latency_ms}ms | {status}")
         ai_call_log.log(trace_id, question, user, tools_used, steps, pt, ct, latency_ms)
-        return {"answer": answer, "tools_used": tools_used, "steps": steps, "trace_id": trace_id}
-        
+
+        result={"answer": answer, "tools_used": tools_used, "steps": steps, "trace_id": trace_id}
+        if use_cache and answer_cache.is_cacheable(answer, tools_used):
+            answer_cache.put(key, result, settings.cache_ttl_minutes)
+        return result
 
 
     for step in range(1, MAX_STEPS + 1):

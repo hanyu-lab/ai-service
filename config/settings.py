@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     checkpoint_backend: str = "sqlite"
     redis_url: str = "redis://localhost:6380"
     checkpoint_ttl_minutes: int = 1440      # checkpoint 保留 1 天；-1 表示不过期
+    cache_ttl_minutes: int = 60
+    kb_version: str = "v1"
 
     auth_secret: str
 
