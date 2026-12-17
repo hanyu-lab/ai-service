@@ -42,6 +42,8 @@ ai-service/
 ├─ config/settings.py         集中式配置管理（基于 pydantic-settings 读取 key.env）
 ├─ utils/logger.py            按体积轮转日志器（logs/ai-service.log）
 ├─ docs/设计决策.md           核心架构决策记录（ADR）
+├─ docs/接入指南.md           面向接入方：Token 契约、角色与 ACL、错误码、联调步骤
+├─ demo/index.html            API 接入示例页（挂载于 /demo/，原生 HTML + fetch）
 ├─ tests/                     单元测试（pytest）、评测集与机制验证脚本，详见 tests/README.md
 ├─ Dockerfile                 容器镜像定义（python:3.12-slim + libgomp1）
 ├─ compose.yaml               AI 服务与 Redis Stack 容器编排
@@ -158,6 +160,8 @@ curl http://localhost:8000/health
 | `POST` | `/analyze` | 公开 | Java 代码缺陷分析，返回严格约束的结构化 JSON |
 | `POST` | `/agent` | `X-User-Token` | 只读文档问答 Agent（手写 ReAct 循环） |
 | `POST` | `/agent/write` | `X-User-Token` | 写操作两阶段编排入口（LangGraph + 人工确认） |
+
+完整契约、角色与 ACL、错误码与联调步骤见 [docs/接入指南.md](docs/接入指南.md)；浏览器里的接入示例见 `/demo/`（本地 `http://localhost:8000/demo/`）。
 
 ### 身份认证与角色权限
 

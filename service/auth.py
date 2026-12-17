@@ -4,7 +4,9 @@ import hashlib
 import hmac
 import json
 
-from fastapi import Header
+from fastapi import Header,Depends
+from fastapi.security import APIKeyHeader
+
 
 from config.settings import settings
 
@@ -86,14 +88,26 @@ def verify_token(token: str) -> dict:
     except Exception:
         raise AuthError("AUTH_INVALID", "token 内容不是合法 JSON")
    
+from typing import Protocol
 
-def get_current_user(
-    x_token: str | None = Header(default=None, alias="X-User-Token"),
-) -> dict:
-    """FastAPI 依赖：从 X-User-Token 取 token，验签后返回用户 dict。
 
-    缺少 header 抛 AUTH_MISSING；格式或签名不对抛 AUTH_INVALID。
-    """
+class TokenVerifier(Protocol):
+    """验 token 的接口。换实现（JWT / SSO）只换这个对象，调用方不动。"""
+
+    def verify(self, token: str) -> dict: ...
+
+
+class HmacTokenVerifier:
+    """当前实现：HMAC-SHA256 签验（sign_token / verify_token）。"""
+
+    def verify(self, token: str) -> dict:
+        return verify_token(token)
+
+_VERIFIER: TokenVerifier = HmacTokenVerifier()
+_x_user_token = APIKeyHeader(name="X-User-Token", auto_error=False)
+
+
+def get_current_user(x_token: str | None = Depends(_x_user_token)) -> dict:
     if not x_token:
         raise AuthError("AUTH_MISSING", "没有 token")
-    return verify_token(x_token)
+    return _VERIFIER.verify(x_token)

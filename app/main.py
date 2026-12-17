@@ -15,6 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils.logger import logger
 from fastapi import FastAPI,Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from controller import chat, analyze, agent
 import uvicorn
 import time
@@ -28,6 +30,22 @@ app = FastAPI(title="ai-service", description="RAG 与 Agent 问答服务")
 app.include_router(chat.routerchat, tags=["对话问答"])
 app.include_router(analyze.routeranalyze, tags=["代码分析"])
 app.include_router(agent.routeragent, tags=["智能体"])
+
+# demo/index.html 从 file:// 或其它源调用前端时浏览器会先发 OPTIONS 预检；
+# 不加 CORS 中间件会被拦。生产环境把 allow_origins 收紧到实际接入方域名。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 接入示例页：http://localhost:8000/demo/
+app.mount(
+    "/demo",
+    StaticFiles(directory=Path(__file__).resolve().parent.parent / "demo", html=True),
+    name="demo",
+)
 #中间件计算耗时
 @app.middleware("http")
 async def log_request_timing(request,call_next):

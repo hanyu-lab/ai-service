@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-service · API 示例</title>
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --line: rgba(0, 0, 0, .08);
+    --accent: #1d1d1f;
+    --blue: #0071e3;
+    --ok: #34c759;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 920px; margin: 0 auto; padding: 56px 24px 96px; }
+
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  header h1 { font-size: 34px; font-weight: 650; letter-spacing: -.022em; margin: 0; line-height: 1.15; }
+  header p { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; padding-bottom: 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #c7c7cc; transition: background .2s; }
+  .dot.on { background: var(--ok); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-top: 16px;
+          box-shadow: 0 1px 2px rgba(0,0,0,.03), 0 8px 24px rgba(0,0,0,.04); }
+  .card h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
+  .card .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .card .sub code { font-family: var(--mono); font-size: 11.5px; background: #f2f2f5; padding: 1px 5px; border-radius: 4px; }
+
+  .row { display: flex; gap: 10px; align-items: center; }
+  input[type=text], textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; color: var(--text); background: #fbfbfd; outline: none; transition: border-color .15s, background .15s; }
+  input[type=text]:focus, textarea:focus { border-color: var(--blue); background: #fff; }
+  input::placeholder { color: #a1a1a6; }
+
+  button { border: 0; border-radius: 10px; padding: 10px 16px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--accent); color: #fff; transition: opacity .15s, transform .05s; white-space: nowrap; }
+  button:hover { opacity: .86; }
+  button:active { transform: scale(.98); }
+  button.secondary { background: #e8e8ed; color: var(--text); }
+
+  .api-list { display: flex; flex-direction: column; }
+  .api-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  .api-row:first-child { border-top: 0; padding-top: 0; }
+  .api-row:last-child { padding-bottom: 0; }
+  .method { font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; letter-spacing: .02em; min-width: 44px; text-align: center; }
+  .method.get { background: #e8f5ee; color: #1e7e34; }
+  .method.post { background: #e8f1fb; color: #0b57d0; }
+  .path { font-family: var(--mono); font-size: 12.5px; }
+  .desc { color: var(--muted); margin-left: 4px; }
+  .lock { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .lock.on { color: #8e6a00; }
+
+  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 132px; overflow-y: auto; padding: 4px; margin-top: 10px;
+           border: 1px solid var(--line); border-radius: 12px; background: #fafafc; scrollbar-width: thin; scrollbar-color: #d2d2d7 transparent; }
+  .chips::-webkit-scrollbar { width: 8px; }
+  .chips::-webkit-scrollbar-thumb { background: #d2d2d7; border-radius: 4px; }
+  .chip { text-align: left; background: #fff; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+          font-size: 12.5px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip:hover { border-color: var(--blue); opacity: 1; }
+
+  pre.out { margin: 12px 0 0; padding: 12px; border-radius: 10px; background: #fafafc; border: 1px solid var(--line);
+            font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
+            max-height: 280px; overflow: auto; }
+  pre.out:empty { display: none; }
+  pre.out.err { border-color: rgba(255, 59, 48, .35); }
+  pre.out.ok { border-color: rgba(52, 199, 89, .35); }
+
+  .actions { margin-top: 10px; display: flex; gap: 8px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1>ai-service</h1>
+      <p>API-first 接入示例 · 原生 HTML + fetch，无框架依赖</p>
+    </div>
+    <span class="badge"><span id="dot" class="dot"></span><span id="auth-state">未设置 token</span></span>
+  </header>
+
+  <section class="card">
+    <h2>接口清单</h2>
+    <p class="sub">全部接口。🔒 标记的需要在请求头带 <code>X-User-Token</code>。</p>
+    <div class="api-list" id="api-list"></div>
+  </section>
+
+  <section class="card">
+    <h2>身份</h2>
+    <p class="sub">X-User-Token：整串粘贴，不要加 Bearer 前缀。</p>
+    <div class="row">
+      <input type="text" id="token" placeholder="粘贴 token" autocomplete="off">
+      <button id="save-token">保存</button>
+      <button id="clear-token" class="secondary">清除</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>只读问答</h2>
+    <p class="sub">POST /agent · 任意角色</p>
+    <div class="row">
+      <input type="text" id="ask-q" placeholder="输入问题" autocomplete="off">
+      <button id="ask-btn">发送</button>
+    </div>
+    <div class="chips" id="ask-chips"></div>
+    <pre class="out" id="ask-out"></pre>
+  </section>
+
+  <section class="card">
+    <h2>写操作</h2>
+    <p class="sub">POST /agent/write · 两阶段：先 pending，再确认或拒绝（写工具：<code>update_tag</code>，给文档块打标签）</p>
+    <div class="row">
+      <input type="text" id="write-q" placeholder="输入写指令" autocomplete="off">
+      <button id="write-btn">发起</button>
+    </div>
+    <div class="chips" id="write-chips"></div>
+    <pre class="out" id="write-out"></pre>
+    <div class="actions hidden" id="write-confirm">
+      <button id="confirm-btn">确认写入</button>
+      <button id="reject-btn" class="secondary">拒绝</button>
+    </div>
+  </section>
+</div>
+
+<script>
+const BASE = location.protocol.startsWith("http") ? location.origin : "http://localhost:8000";
+
+const APIS = [
+  { m: "GET",  p: "/health",               d: "健康检查",               auth: false },
+  { m: "POST", p: "/chat",                 d: "多轮对话问答",            auth: false },
+  { m: "GET",  p: "/history/{session_id}", d: "查询对话历史",            auth: false },
+  { m: "POST", p: "/analyze",              d: "代码缺陷分析",            auth: false },
+  { m: "POST", p: "/agent",                d: "只读问答 Agent",          auth: true  },
+  { m: "POST", p: "/agent/write",          d: "写操作 Agent（两阶段）",   auth: true  },
+];
+
+const ASK_PROMPTS = [
+  "项目怎么启动", "这个项目是做什么的", "项目用的是什么技术栈", "怎么配置 API key",
+  "测试要怎么跑", "项目怎么部署到服务器", "项目对外提供了哪些接口", "代码目录是怎么组织的",
+  "这个项目有什么已知的问题", "「本地运行」那一节写了什么", "「API 接口说明」这一节列了哪些接口",
+  "「已知限制与演进方向」里列了哪些问题", "现在几点", "今天几号", "你好", "1+1 等于几",
+];
+
+const WRITE_PROMPTS = [
+  "给第 3 块打上 config 标签",
+  "把「本地运行」那一节标记为 run",
+  "第 8 块讲的是身份认证，给它加个 auth 标签",
+  "把第 11 块的标签换成 error",
+  "给第 0 块打上 overview 标签",
+  "把「评测与可观测指标」那一节标为 eval",
+  "第 5 块加上 api 标签",
+];
+
+const $ = (id) => document.getElementById(id);
+
+$("api-list").innerHTML = APIS.map((a) =>
+  `<div class="api-row">
+     <span class="method ${a.m.toLowerCase()}">${a.m}</span>
+     <span class="path">${a.p}</span>
+     <span class="desc">${a.d}</span>
+     <span class="lock ${a.auth ? "on" : ""}">${a.auth ? "🔒 需要 token" : "无需认证"}</span>
+   </div>`).join("");
+
+function fillChips(el, list, target) {
+  el.innerHTML = list.map((q) => `<button class="chip" type="button">${q}</button>`).join("");
+  el.querySelectorAll(".chip").forEach((b, i) => {
+    b.onclick = () => { target.value = list[i]; target.focus(); };
+  });
+}
+fillChips($("ask-chips"), ASK_PROMPTS, $("ask-q"));
+fillChips($("write-chips"), WRITE_PROMPTS, $("write-q"));
+
+function refreshAuth() {
+  const t = localStorage.getItem("token") || "";
+  $("dot").classList.toggle("on", !!t);
+  $("auth-state").textContent = t ? "已设置（尾 " + t.slice(-6) + "）" : "未设置 token";
+  $("token").value = t;
+}
+$("save-token").onclick = () => { localStorage.setItem("token", $("token").value.trim()); refreshAuth(); };
+$("clear-token").onclick = () => { localStorage.removeItem("token"); refreshAuth(); };
+refreshAuth();
+
+async function api(path, body) {
+  const token = localStorage.getItem("token") || "";
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers["X-User-Token"] = token;
+  const res = await fetch(BASE + path, { method: "POST", headers, body: JSON.stringify(body) });
+  let data;
+  try { data = await res.json(); } catch (e) { data = { raw: "非 JSON 响应" }; }
+  return { status: res.status, data };
+}
+
+function render(el, r) {
+  el.className = "out " + (r.status === 200 ? "ok" : "err");
+  el.textContent = JSON.stringify(r, null, 2);
+}
+
+$("ask-btn").onclick = async () => {
+  const q = $("ask-q").value.trim();
+  if (!q) return;
+  render($("ask-out"), await api("/agent", { question: q }));
+};
+
+let pending = null;
+
+$("write-btn").onclick = async () => {
+  const q = $("write-q").value.trim();
+  if (!q) return;
+  pending = {
+    thread_id: "demo-" + crypto.randomUUID().slice(0, 8),
+    idempotency_key: crypto.randomUUID(),
+  };
+  $("write-confirm").classList.add("hidden");
+  const r = await api("/agent/write", { question: q, thread_id: pending.thread_id, idempotency_key: pending.idempotency_key });
+  render($("write-out"), r);
+  if (r.status === 200 && r.data.status === "pending") $("write-confirm").classList.remove("hidden");
+};
+
+async function decide(confirm) {
+  if (!pending) return;
+  const r = await api("/agent/write", { thread_id: pending.thread_id, confirm, idempotency_key: pending.idempotency_key });
+  render($("write-out"), r);
+  $("write-confirm").classList.add("hidden");
+  pending = null;
+}
+$("confirm-btn").onclick = () => decide(true);
+$("reject-btn").onclick = () => decide(false);
+</script>
+</body>
+</html>
