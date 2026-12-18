@@ -29,7 +29,7 @@ ai-service/
 │  ├─ cleaner.py              跨页高频模板行（页眉页脚）清洗
 │  ├─ kb_store.py             FAISS 索引与 JSON 元数据双文件存储、宽召回 ACL 过滤与噪声统计
 │  ├─ rag_pipeline.py         RAG 服务编排（ingest 建库 / ask 检索问答与引用溯源）
-│  ├─ tools.py                工具声明、函数表与三道参数校验闸
+│  ├─ tools.py                工具声明、只读函数表、写工具注册表（schema/propose/commit）与参数校验闸
 │  ├─ agent.py                只读问答 Agent：手写 ReAct 循环与四层预算上限
 │  ├─ answer_cache.py         Redis 答案缓存：键生成、读写与写前准入判断
 │  ├─ agent_graph.py          写操作 Agent：LangGraph 状态图、人工确认中断与状态恢复
@@ -70,14 +70,14 @@ flowchart TD
     H --> I{"Tool Dispatch"}
     I -->|"search_kb"| J["kb_store.search"]
     I -->|"read_section"| K["kb_meta.json"]
-    I -->|"update_tag"| L["confirm_node"]
+    I -->|"update_tag / update_chunk"| L["confirm_node"]
     J --> M["Embedding API"]
     M --> N[("FAISS + kb_meta.json")]
     K --> N
     L --> O["interrupt(diff) -> Human Confirm"]
-    O -->|"confirm = true"| P["Check idempotency -> tags.set"]
+    O -->|"confirm = true"| P["Check idempotency -> commit"]
     O -->|"confirm = false"| Q["Rejected (No Write)"]
-    P --> R[("tags.json & idempotency")]
+    P --> R[("tags.json / kb_meta.json / kb.faiss / idempotency")]
     G --> F
     F -.-> S[("Checkpoint Store (SQLite / Redis)")]
 ```
@@ -186,8 +186,8 @@ base64url(payload).HMAC-SHA256(AUTH_SECRET, payload)
 - **不可伪造**：验签采用 `hmac.compare_digest` 恒定时间比对，且仅在验签通过后解析 JSON。用户角色与部门完全以服务端验签结果为准，不信任请求体传参。
 - **角色分级**：
   - `user`：仅可使用只读工具（`search_kb`、`read_section`、`now`），调用 `/agent/write` 返回 `403`。
-  - `editor`：可使用全部工具，但对文档块的写操作（`update_tag`）受限于 `dept in chunk["acl"]`。
-  - `admin`：拥有全局读写权限。
+  - `editor`：只读工具全部可用；写工具仅限本部门可见块（`dept in chunk["acl"]`）：增删标签（`update_tag`）、修改正文或删除块（`update_chunk`）；修改块可见范围（`acl`）不可操作。
+  - `admin`：全局读写权限，含修改块可见范围（`acl`）与删除块。
 
 ### `POST /analyze`（结构化输出与三层校验）
 
@@ -216,7 +216,7 @@ base64url(payload).HMAC-SHA256(AUTH_SECRET, payload)
 
 ### `POST /agent/write`（两阶段人工确认）
 
-第一阶段发起写请求（`confirm` 缺省为 `None`），图执行至 `confirm_node` 时挂起并预览变更 `diff`，磁盘标签文件零修改：
+第一阶段发起写请求（`confirm` 缺省为 `None`），图执行至 `confirm_node` 时挂起并预览变更 `diff`，磁盘文件（`kb_meta.json` / `kb.faiss` / `tags.json`）零修改：
 
 ```json
 // Request
@@ -226,7 +226,7 @@ base64url(payload).HMAC-SHA256(AUTH_SECRET, payload)
 {
   "status": "pending",
   "thread_id": "t-write-01",
-  "diff": {"index": 7, "tag": "config", "before": [], "after": ["config"], "summary": "给第 7 块打上 config 标签"},
+  "diff": {"index": 7, "tag": "config", "action": "add", "before": [], "after": ["config"], "summary": "给第 7 块打上 config 标签"},
   "trace_id": "..."
 }
 ```
@@ -243,6 +243,8 @@ base64url(payload).HMAC-SHA256(AUTH_SECRET, payload)
 
 - `confirm` 取值约定：`None`（首次发起并生成变更预览）、`true`（确认落盘并写入幂等表）、`false`（拒绝修改）。
 - `status` 取值：`pending`（等待确认）、`done`（确认完成）、`rejected`（人工拒绝）、`no-confirm`（模型判定无需调用写工具直接回复）、`error`（无有效可恢复断点）。
+- 写工具：`update_tag`（`action` 取 `add` / `remove`）；`update_chunk`（`text` 改正文、`text=""` 删除块、`acl` 改可见范围，`text` 与 `acl` 可同传）。二者统一走 `WRITE_TOOLS` 注册表（schema / propose / commit），确认前零落盘。
+- `update_chunk` 落盘副作用：改正文只重算该块向量（单块重 embed）；改 `acl` 仅 admin；删除块会重排 `kb_meta.json` 块号、重建 `kb.faiss`、同步搬迁 `tags.json` 键。
 
 ### 统一错误响应
 
@@ -309,7 +311,7 @@ result = rag_pipeline.ask("服务如何启动", "out_readme", {"dept": "tech"})
 .venv\Scripts\python.exe -m pytest tests/ -v
 ```
 
-测试套件共 `26` 条自动化用例（覆盖 RAG 异常与 ACL 过滤、`/analyze` 结构化输出校验、工具参数守卫、ReAct 四层预算、写前中断不落盘、幂等键防重放、四类工具异常降级、Checkpoint 工厂切换及越权拦截）。其中 `test_checkpoint_factory.py` 包含 `2` 条依赖本地 Redis Stack 的用例，未启动 Redis 时自动跳过。其余探针与实验脚本用法见 [tests/README.md](tests/README.md)。
+测试套件共 `41` 条自动化用例（覆盖写工具协议与 `update_chunk` 落盘、RAG 异常与 ACL 过滤、`/analyze` 结构化输出校验、工具参数守卫、ReAct 四层预算、写前中断不落盘、幂等键防重放、四类工具异常降级、Checkpoint 工厂切换及越权拦截）。其中 `test_checkpoint_factory.py` 包含 `2` 条依赖本地 Redis Stack 的用例，未启动 Redis 时自动跳过。其余探针与实验脚本用法见 [tests/README.md](tests/README.md)。
 
 ---
 
@@ -320,3 +322,4 @@ result = rag_pipeline.ask("服务如何启动", "out_readme", {"dept": "tech"})
 - **RAG 过滤边界与接口暴露**：FAISS `IndexFlatIP` 采用 `k × factor` 宽召回 + 后过滤，可见块占比低于 `30%` 时存在漏召回概率，部门数较多或需复杂元数据过滤时应迁移至原生支持 Metadata Filter 的向量数据库（如 pgvector / Milvus / Qdrant）；`rag_pipeline` 目前仅作为服务层能力暴露，暂未挂载独立 HTTP 上传/问答端点。
 - **状态库运维与幂等生命周期**：`idempotency` 表目前固定使用 SQLite 且暂无定时清理；SQLite 侧 Checkpoint 清理需显式调用 `service/ttl.py` 的 `cleanup()`（尚未挂载后台定时任务）；`start()` 复用已存在 `thread_id` 时暂未做冲突拦截。
 - **答案缓存边界**：缓存键为规范化问题的精确哈希，语义相同但措辞不同的问题不会命中；`kb_version` 变更后旧键不再被读取，但仍在 Redis 中留存至 TTL 到期；仅 `/agent` 接入缓存，`/chat` 与 `/agent/write` 不缓存。
+- **写操作编排边界**：`confirm_node` 按单轮至多一个写工具调用处理，同一条 assistant 消息包含多个 `tool_calls` 时仅处理首个；单次写请求只返回一个 `diff`。
