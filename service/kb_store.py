@@ -158,3 +158,21 @@ def estimate_stats(out_dir, sample: int = 30) -> dict:
 # - 部门数量 <= 10 且最小可见占比 < 30%：可按部门拆分为独立索引（消除漏召回，需服务端严格校验身份路由）。
 # - 部门数量 > 10 或需复杂多维过滤：应迁移至原生支持 metadata filter 的向量数据库（如 pgvector / Milvus / Qdrant）。
 
+def replace_vector(out_dir: Path, chunk_index: int, text: str) -> None:
+  """替换第 chunk_index 块的向量：只对新正文重算一次 embedding，不重建整索引，也不写 kb_meta.json。"""
+  faiss_index, _ = load(out_dir)
+  rows=np.stack([faiss_index.reconstruct(i) for i in range(faiss_index.ntotal)])
+  new_vec = np.array(embed([text]), dtype="float32")
+  faiss.normalize_L2(new_vec)
+  rows[chunk_index] = new_vec[0]
+  new_index = faiss.IndexFlatIP(EMBED_DIM)
+  new_index.add(rows)
+  faiss.write_index(new_index, str(out_dir / "kb.faiss"))
+
+def delete_vector(out_dir: Path, chunk_index: int) -> None:
+   """移除第 chunk_index 块的向量并重建索引（不调用 embed）；后续块号前移由调用方同步 kb_meta.json。"""
+   faiss_index, _ = load(out_dir)
+   rows = np.stack([faiss_index.reconstruct(i) for i in range(faiss_index.ntotal) if i != chunk_index])
+   new_index = faiss.IndexFlatIP(EMBED_DIM)
+   new_index.add(rows)
+   faiss.write_index(new_index, str(out_dir / "kb.faiss"))

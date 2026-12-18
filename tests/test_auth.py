@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from service import agent_graph, auth, tags
+from service import agent_graph, auth, tags,tools
 from service.auth import AuthError, sign_token, verify_token
 
 
@@ -53,7 +53,7 @@ def _fake_chat_update_tag(index: int):
         tc = SimpleNamespace(
             id="tc1",
             function=SimpleNamespace(
-                name="update_tag", arguments=json.dumps({"index": index, "tag": "x"})
+                name="update_tag", arguments=json.dumps({"index": index, "tag": "x", "action": "add"})
             ),
         )
         choice = SimpleNamespace(
@@ -72,7 +72,7 @@ def test_editor_can_write_own_dept(monkeypatch, tmp_path):
          "page": 1, "index": 0, "acl": ["tech", "hr"]},
     ]
     (tmp_path / "kb_meta.json").write_text(json.dumps(kb, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(agent_graph, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(tools, "OUT_DIR", tmp_path)
     monkeypatch.setattr(tags, "TAGS_FILE", tmp_path / "tags.json")
     monkeypatch.setattr(agent_graph.llm_client, "chat", _fake_chat_update_tag(0))
 
@@ -133,7 +133,7 @@ def test_editor_cannot_write_other_dept(monkeypatch, tmp_path):
     )
 
     # ── 2 把 confirm_node 读的 meta、tags 的写盘位置，都挪到 tmp_path ──
-    monkeypatch.setattr(agent_graph, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(tools, "OUT_DIR", tmp_path)
     monkeypatch.setattr(tags, "TAGS_FILE", tmp_path / "tags.json")
 
     # ── 3 模型换成假的 ──
@@ -148,7 +148,7 @@ def test_editor_cannot_write_other_dept(monkeypatch, tmp_path):
         tc = SimpleNamespace(
             id="tc1",
             function=SimpleNamespace(
-                name="update_tag", arguments='{"index": 1, "tag": "x"}'
+                name="update_tag", arguments='{"index": 1, "tag": "x", "action": "add"}'
             ),
         )
         choice = SimpleNamespace(

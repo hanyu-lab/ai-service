@@ -3,23 +3,17 @@
 
 def can_use_tool(user: dict, tool_name: str) -> bool:
     """user 只拿到 3 个只读工具；editor / admin 多一个 update_tag。"""
-    onlyreadtoools={"search_kb","now",'read_section'}
-    writetools={"update_tag"}
+    from service.tools import TOOLS, WRITE_TOOLS
+
+    onlyreadtoools=TOOLS
+    writetools=WRITE_TOOLS
+
     role=user.get("role")
-    if(role=="user"):
-        if(tool_name in onlyreadtoools):
-            return True
-        else:
-            return False
-    elif(role in ("editor", "admin")):
-        if(tool_name in onlyreadtoools):
-            return True
-        elif(tool_name in writetools):
-            return True
-        else:
-            return False
-    else:
-        return False
+    if tool_name in TOOLS:
+         return role in ("user", "editor", "admin")
+    if tool_name in WRITE_TOOLS:
+        return role in ("editor", "admin")
+    return False
 
 
 def can_write_chunk(user: dict, chunk: dict) -> bool:

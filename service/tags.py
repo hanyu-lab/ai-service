@@ -33,13 +33,35 @@ def set(index: int, tags: list) -> None:
     d[str(index)] = tags
     save(d)
 
-def update_tag(index: int, tag: str):
+def update_tag(index: int, tag: str,action: str = "add"):
     before = get(index)
-    if tag not in before:
-      after = before + [tag] 
+    if(action=="add"):
+        if tag not in before:
+            after = before + [tag] 
+        else:
+            after = before
+        return {"index": index, "tag": tag,"action":action, "before": before, "after":after,"summary":f"给第 {index} 块打上 {tag} 标签"}
+    elif(action=="remove"):
+        after=[t for t in before if t != tag]
+        return {"index": index, "tag": tag, "action":action,"before": before, "after":after,"summary":f"从第 {index} 块移除 {tag} 标签"}
     else:
-      after = before
-    return {"index": index, "tag": tag, "before": before, "after":after,"summary":f"给第 {index} 块打上 {tag} 标签"}
+        raise ValueError("不能进行该操作")
+
+def shift_after_delete(index: int) -> None:
+    """真删第 index 块后迁移标签键：移除该块键，块号更大的键减 1；须与 kb_meta.json 同步调用。"""
+    old_d = load()
+    new_d = {}
+    for k,v in old_d.items():
+        n=int(k)
+        if(n==index):
+            continue
+        elif(n > index):
+            new_d[str(n - 1)]=v
+        else:
+            new_d[k]=v
+    save(new_d)    
+
+
 
 def get_write_count():
     return _write_count

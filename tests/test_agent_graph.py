@@ -17,7 +17,7 @@ def test_write_requires_confirm(monkeypatch,tmp_path):
     
     return (
         make_choice("tool_calls", tool_calls=[
-            make_tc("c1", "update_tag", '{"index": 7, "tag": "config"}')
+            make_tc("c1", "update_tag", '{"index": 7, "tag": "config","action":"add"}')
         ]),
         SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
     )

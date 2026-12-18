@@ -36,7 +36,7 @@ def test_same_key_does_not_write_twice(monkeypatch,fake_env,tmp_path):
      "tool_calls": [
        {"id": "tc1", "type": "function",
         "function": {"name": "update_tag",
-                     "arguments": '{"index": 7, "tag": "config"}'}}
+                     "arguments": '{"index": 7, "tag": "config", "action": "add"}'}}
      ]}
   ],
   "tools_used": [],
@@ -60,7 +60,7 @@ def test_different_key_writes_again(monkeypatch,fake_env,tmp_path):
           "tool_calls": [
             {"id": "tc1", "type": "function",
              "function": {"name": "update_tag",
-                          "arguments": '{"index": 7, "tag": "config"}'}}
+                          "arguments": '{"index": 7, "tag": "config", "action": "add"}'}}
           ]}
        ],
        "tools_used": [],
@@ -73,7 +73,7 @@ def test_different_key_writes_again(monkeypatch,fake_env,tmp_path):
        "tool_calls": [
          {"id": "tc1", "type": "function",
           "function": {"name": "update_tag",
-                       "arguments": '{"index": 7, "tag": "config"}'}}
+                       "arguments": '{"index": 7, "tag": "config", "action": "add"}'}}
        ]}
     ],
     "tools_used": [],

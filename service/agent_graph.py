@@ -45,10 +45,10 @@ from langgraph.graph import StateGraph, START, END
 
 import operator
 from service import llm_client,ai_call_log
-from service.tools import TOOLS_SCHEMA, execute, ToolError,OUT_DIR
+from service.tools import TOOLS_SCHEMA, execute, ToolError,WRITE_TOOLS
 from config.settings import settings
 from service import tags,ttl
-from service.permissions import can_use_tool,can_write_chunk
+from service.permissions import can_use_tool
 from langgraph.types import Command, interrupt     
 from service.checkpoint_factory import get_checkpointer
 from service import idempotency as idem
@@ -147,49 +147,35 @@ def tool_node(state: AgentState) -> dict:
 def confirm_node(state: AgentState):
     last = state["messages"][-1]
     for tc in last["tool_calls"]:
-      if tc["function"]["name"] == "update_tag":
+        name=tc["function"]["name"]
+        entry=WRITE_TOOLS.get(name)
+        if entry is None:
+            continue
         args = json.loads(tc["function"]["arguments"])
-        index = args["index"]
-        tag = args["tag"]
-
-        if(can_use_tool(state["user"], "update_tag")):
-            meta = json.loads((OUT_DIR / "kb_meta.json").read_text(encoding="utf-8"))  
-            chunk=None  
-            for b in meta:
-                if(b["index"] == index):
-                    chunk=b
-            if(chunk==None):
-                return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "无权修改该块，本次操作未执行，请勿重试。"}],"tools_used": state["tools_used"]}
-
-            if(can_write_chunk(state["user"], chunk)):
-
-
-                diff = tags.update_tag(index, tag)
-                
-                answer = interrupt(diff)  
-                used = list(state["tools_used"])          # 拷一份，别改原列表
-                if "update_tag" not in used:
-                    used.append("update_tag")  
-                if answer :
-                    key=state["idempotency_key"]
-                    lastresult= idem.get(key)
-                    if lastresult:
-                        return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": lastresult}],"tools_used": used}
-                    else:
-                        tags.set(index, diff["after"])
-                        content=diff["summary"]
-                        idem.put(key, content)
-                        return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": content}],"tools_used": used}
-
-                return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "用户拒绝，未修改"}],"tools_used": used}
-            else:
-                return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "无权修改该块，本次操作未执行，请勿重试。"}],"tools_used": state["tools_used"]}
+        if not can_use_tool(state["user"], name):
+            return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "无权修改该块，本次操作未执行，请勿重试。"}],"tools_used": state["tools_used"]}
+        try:
+            diff = entry["propose"](args, state["user"])
+        except ToolError as e:
+            return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": e.message}], "tools_used": state["tools_used"]}
+        answer = interrupt(diff)
+        used = list(state["tools_used"])
+        if name not in used: 
+            used.append(name)
+        if answer:
+            key = state["idempotency_key"]
+            lastresult = idem.get(key)
+            if lastresult:
+                return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": lastresult}], "tools_used": used}
+            content = entry["commit"](args, state["user"], diff)
+            idem.put(key, content)
+            return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": content}], "tools_used": used}
 
         else:
-            return {"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "无权修改该块，本次操作未执行，请勿重试。"}],"tools_used": state["tools_used"]}
+            return{"messages": [{"role": "tool", "tool_call_id": tc["id"], "content": "用户拒绝，未修改"}],"tools_used": used}
 
     return {"messages": []}
-
+   
 # 简化：假设模型一次不会同时调写工具和只读工具。
 # 如果发生了，只读那个调用会没有结果，下一轮 400。
 # 要修得让 confirm_node 也处理只读工具。
@@ -199,7 +185,7 @@ def should_continue(state: AgentState) -> str:
     last = state["messages"][-1]
     if "tool_calls" in last and state["steps"]<MAX_STEPS:
         for tc in last["tool_calls"]:
-              if tc["function"]["name"] == "update_tag":
+              if tc["function"]["name"] in WRITE_TOOLS:
                   return "confirm"
         return "tools"
     return END
