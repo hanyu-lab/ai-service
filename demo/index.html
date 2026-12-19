@@ -74,6 +74,24 @@
 
   .actions { margin-top: 10px; display: flex; gap: 8px; }
   .hidden { display: none; }
+
+  .meta { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { font-size: 11.5px; color: var(--muted); background: #f2f2f5; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-family: var(--mono); }
+  .answer { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fbfbfd; font-size: 14px; line-height: 1.65; overflow-x: auto; }
+  .answer p { margin: 0 0 10px; }
+  .answer p:last-child { margin-bottom: 0; }
+  .answer h3, .answer h4 { margin: 12px 0 6px; }
+  .answer code { font-family: var(--mono); font-size: 12.5px; background: #f0f0f3; padding: 1px 5px; border-radius: 4px; }
+  .answer pre { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f2f2f5; overflow-x: auto; }
+  .answer pre code { background: none; padding: 0; }
+  .answer table { border-collapse: collapse; margin: 8px 0; width: 100%; font-size: 13px; }
+  .answer th, .answer td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  .answer th { background: #f2f2f5; font-weight: 600; }
+  .answer ul { margin: 6px 0 10px; padding-left: 20px; }
+  .cite { font-family: var(--mono); font-size: 11.5px; color: var(--blue); background: #e8f1fb; padding: 0 4px; border-radius: 4px; }
+  details.raw { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  details.raw summary { cursor: pointer; user-select: none; }
+  details.raw pre { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -110,12 +128,17 @@
       <button id="ask-btn">发送</button>
     </div>
     <div class="chips" id="ask-chips"></div>
-    <pre class="out" id="ask-out"></pre>
+    <div class="meta hidden" id="ask-meta"></div>
+    <div class="answer hidden" id="ask-answer"></div>
+    <details class="raw hidden" id="ask-raw-wrap">
+      <summary>原始 JSON</summary>
+      <pre class="out" id="ask-out"></pre>
+    </details>
   </section>
 
   <section class="card">
     <h2>写操作</h2>
-    <p class="sub">POST /agent/write · 两阶段：先 pending，再确认或拒绝（写工具：<code>update_tag</code>，给文档块打标签）</p>
+    <p class="sub">POST /agent/write · 两阶段：先 pending，再确认或拒绝（写工具：<code>update_tag</code> 增删标签、<code>update_chunk</code> 改正文 / 改可见范围 <code>acl</code> / 删除块；改 <code>acl</code> 仅 admin）</p>
     <div class="row">
       <input type="text" id="write-q" placeholder="输入写指令" autocomplete="off">
       <button id="write-btn">发起</button>
@@ -156,6 +179,9 @@ const WRITE_PROMPTS = [
   "给第 0 块打上 overview 标签",
   "把「评测与可观测指标」那一节标为 eval",
   "第 5 块加上 api 标签",
+  "把第 4 块的标签去掉 deploy",
+  "把第 6 块的正文改成「启动命令：uvicorn app.main:app --reload」",
+  "把第 5 块的可见部门改成只有 tech",
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -202,10 +228,94 @@ function render(el, r) {
   el.textContent = JSON.stringify(r, null, 2);
 }
 
+function escHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function inlineMd(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return `\x00C${codes.length - 1}\x00`; });
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/\[#(\d+)\]/g, '<span class="cite">[#$1]</span>');
+  s = s.replace(/\x00C(\d+)\x00/g, (m, i) => `<code>${codes[+i]}</code>`);
+  return s;
+}
+
+function mdToHtml(raw) {
+  let src = escHtml(raw || "");
+  const blocks = [];
+  src = src.replace(/```[^\n]*\n([\s\S]*?)```/g, (m, code) => {
+    blocks.push(code);
+    return `\x00B${blocks.length - 1}\x00`;
+  });
+  const lines = src.split(/\r?\n/);
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${inlineMd(para.join("<br>"))}</p>`); para = []; } };
+  const splitRow = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const bm = line.match(/^\x00B(\d+)\x00$/);
+    if (bm) { flush(); out.push(`<pre><code>${blocks[+bm[1]].trim()}</code></pre>`); i++; continue; }
+    if (!line.trim()) { flush(); i++; continue; }
+    const hm = line.match(/^(#{1,4})\s+(.*)$/);
+    if (hm) { flush(); const lv = Math.min(4, hm[1].length + 2); out.push(`<h${lv}>${inlineMd(hm[2])}</h${lv}>`); i++; continue; }
+    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      flush();
+      const head = splitRow(line);
+      i += 2;
+      const body = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) { body.push(splitRow(lines[i])); i++; }
+      let html = "<table><thead><tr>" + head.map((c) => `<th>${inlineMd(c)}</th>`).join("") + "</tr></thead>";
+      if (body.length) html += "<tbody>" + body.map((row) => "<tr>" + row.map((c) => `<td>${inlineMd(c)}</td>`).join("") + "</tr>").join("") + "</tbody>";
+      out.push(html + "</table>");
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      flush();
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(`<li>${inlineMd(lines[i].replace(/^\s*[-*]\s+/, ""))}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+    para.push(line);
+    i++;
+  }
+  flush();
+  return out.join("");
+}
+
+function renderAsk(r) {
+  const d = r.data || {};
+  const metaEl = $("ask-meta"), ansEl = $("ask-answer"), wrap = $("ask-raw-wrap"), pre = $("ask-out");
+  render(pre, r);
+  wrap.classList.remove("hidden");
+  if (r.status === 200 && typeof d.answer === "string") {
+    metaEl.innerHTML = [
+      `<span class="tag">HTTP ${r.status}</span>`,
+      `<span class="tag">steps ${d.steps ?? "-"}</span>`,
+      `<span class="tag">tools ${(d.tools_used || []).join(" / ") || "无"}</span>`,
+      `<span class="tag">trace ${d.trace_id || "-"}</span>`,
+    ].join("");
+    metaEl.classList.remove("hidden");
+    ansEl.innerHTML = mdToHtml(d.answer);
+    ansEl.classList.remove("hidden");
+    wrap.open = false;
+  } else {
+    metaEl.classList.add("hidden");
+    ansEl.classList.add("hidden");
+    wrap.open = true;
+  }
+}
+
 $("ask-btn").onclick = async () => {
   const q = $("ask-q").value.trim();
   if (!q) return;
-  render($("ask-out"), await api("/agent", { question: q }));
+  renderAsk(await api("/agent", { question: q }));
 };
 
 let pending = null;
