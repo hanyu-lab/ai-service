@@ -39,8 +39,9 @@ def _run_with_retry(name, args,user):
 def run(question: str, user: dict, use_cache: bool = True) -> dict:
     # 放在函数里：每次调用要一份新的历史。复用模块级的那份，第二次跑会带着上一次的对话
 
-    key = answer_cache.make_key(question, user, settings.kb_version)
+    key = None
     if use_cache:
+        key = answer_cache.make_key(question, user, answer_cache.current_kb_version())
         cached = answer_cache.get(key)
         if cached is not None:
             cached["trace_id"] = uuid.uuid4().hex[:8]

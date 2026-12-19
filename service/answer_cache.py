@@ -3,10 +3,18 @@ import hashlib
 import json
 
 from redis import Redis
-
+from redis.exceptions import RedisError
+from utils.logger import logger
 from config.settings import settings
 
 _client = Redis.from_url(settings.redis_url, decode_responses=True)
+KB_VERSION_KEY = "kb:version"
+
+
+def current_kb_version() -> str:
+    """当前库版本：配置前缀 + Redis 计数器（键缺失按 0）。"""
+    raw = _client.get(KB_VERSION_KEY)
+    return f"{settings.kb_version}.{raw or '0'}"
 
 
 def make_key(question: str, user: dict, kb_version: str) -> str:
@@ -43,3 +51,11 @@ def is_cacheable(answer: str, tools_used: list) -> bool:
     if answer == "资料中没有相关内容":
         return False
     return True
+
+def bump_kb_version():
+    """写盘 / 建库成功后递增库版本，使旧答案缓存整体失效；Redis 异常时只告警不阻塞主流程。"""
+    try:
+        return _client.incr(KB_VERSION_KEY)
+    except RedisError as e:
+        logger.warning(f"kb_cache | version_bump_skipped | reason={e}")
+        return None

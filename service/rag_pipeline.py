@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 from service import document_loader, kb_store
 from service.text_splitter import split_text, split_by_heading
-from service import llm_client
+from service import llm_client,answer_cache
 from service import cleaner
 from config.settings import settings
 import time
@@ -92,6 +92,7 @@ def ingest(path, out_dir, chunk_size: int | None = None, overlap: int | None = N
     # 写入 FAISS 索引与元数据文件
     out_dir.mkdir(parents=True, exist_ok=True)
     kb_store.build(chunks, out_dir)
+    answer_cache.bump_kb_version()
     logger.info(f"ingest | src={p.name} | chunks={len(chunks)} | chars={len(text)} | cleaned={cleaned} | dropped={dropped} | dir={out_dir.name} | {round((time.perf_counter()-t0)*1000)}ms")
     return {"source": p.name, "chunks": len(chunks), "chars": len(text),
             "cleaned": cleaned, "dropped": dropped}

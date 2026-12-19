@@ -1,6 +1,6 @@
 from datetime import datetime 
 from pathlib import Path 
-from service import kb_store
+from service import kb_store,answer_cache
 import json
 from service import tags
 from service.permissions import can_write_chunk
@@ -164,6 +164,7 @@ def _commit_update_chunk(args, user, diff):
         (OUT_DIR / "kb_meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         if "text" in changes:
            kb_store.replace_vector(OUT_DIR, index, changes["text"]["after"])
+   answer_cache.bump_kb_version()
    return diff["summary"]
       
       

@@ -11,7 +11,7 @@
 
 ## 二、测试与脚本清单
 
-### 1. pytest 自动化测试套件（41 条，未启动 Redis 时跳过 2 条）
+### 1. pytest 自动化测试套件（44 条，未启动 Redis 时跳过 2 条）
 
 ```bash
 .venv\Scripts\python.exe -m pytest tests/ -v
@@ -31,6 +31,7 @@
 | `test_checkpoint_factory.py` | 3 | 默认 SQLite 后端、`CHECKPOINT_BACKEND=redis` 切换与 RediSearch 索引初始化 |
 | `test_auth.py` | 7 | Token 签发/验签、401 拦截、角色边界、`user` 禁写、`editor` 本部门可写与跨部门拦截 |
 | `test_update_chunk.py` | 9 | `update_chunk` 参数组合与字段级权限、改正文单块重 embed、只改 `acl` 不碰向量、真删同步重排 meta / faiss / tags |
+| `test_answer_cache.py` | 3 | 内存假 Redis：收回 `acl` 后版本递增使同问题缓存 miss；Redis 异常时 `bump_kb_version` 降级返回 `None`；`ingest()` 建库后版本递增 |
 
 ### 2. 评测集与四指标统计
 
